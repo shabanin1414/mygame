@@ -1,8 +1,8 @@
 # server.py
 import json, sqlite3, hashlib, time, os, secrets
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse
 import uvicorn
 
 app = FastAPI()
@@ -23,20 +23,18 @@ online = {}
 
 def hash_pw(p): return hashlib.sha256(p.encode()).hexdigest()
 def new_token(): return secrets.token_hex(16)
-
 def next_number():
     cur = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
     return f"MIX-{100000 + cur + 1}"
-
 def get_user_by_token(token):
+    if not token: return None
     cur = conn.execute("SELECT nick,number,blocked,is_admin FROM users WHERE token=?", (token,))
     r = cur.fetchone()
     if not r: return None
     return {"nick": r[0], "number": r[1], "blocked": bool(r[2]), "is_admin": bool(r[3])}
 
 @app.get("/")
-async def index():
-    return FileResponse("index.html")
+async def index(): return FileResponse("index.html")
 
 @app.post("/register")
 async def register(payload: dict):
@@ -68,7 +66,7 @@ async def login(payload: dict):
     return {"ok": True, "number": row[1], "is_admin": bool(row[3]), "token": tok}
 
 @app.get("/me")
-async def me(token: str):
+async def me(token: str = ""):
     u = get_user_by_token(token)
     if not u: return {"ok": False}
     if u["blocked"]: return {"ok": False, "error": "Заблокирован"}
@@ -77,34 +75,38 @@ async def me(token: str):
 @app.get("/users")
 async def users():
     cur = conn.execute("SELECT nick,number,blocked FROM users")
-    return [{"nick": r[0], "number": r[1], "blocked": bool(r[2])} for r in cur.fetchall()]
+    return [{"nick": r[0], "number": r[1] or "", "blocked": bool(r[2])} for r in cur.fetchall()]
 
 @app.get("/search")
-async def search(q: str):
+async def search(q: str = ""):
     q = (q or "").strip()
     if not q: return {"users": [], "messages": []}
     like = f"%{q}%"
     cur = conn.execute("SELECT nick,number,blocked FROM users WHERE nick LIKE ? OR number LIKE ?", (like, like))
-    users_found = [{"nick": r[0], "number": r[1], "blocked": bool(r[2])} for r in cur.fetchall()]
+    users_found = [{"nick": r[0], "number": r[1] or "", "blocked": bool(r[2])} for r in cur.fetchall()]
     cur = conn.execute("SELECT from_nick,to_nick,text,ts FROM messages WHERE text LIKE ? ORDER BY ts DESC LIMIT 50", (like,))
     msgs_found = [{"from": r[0], "to": r[1], "text": r[2], "ts": r[3]} for r in cur.fetchall()]
     return {"users": users_found, "messages": msgs_found}
 
 @app.post("/admin/block")
 async def admin_block(payload: dict):
-    nick = payload.get("nick")
-    conn.execute("UPDATE users SET blocked=1 WHERE nick=?", (nick,))
+    u = get_user_by_token(payload.get("token"))
+    if not u or not u["is_admin"]: return {"ok": False, "error": "Только админ"}
+    conn.execute("UPDATE users SET blocked=1 WHERE nick=?", (payload.get("nick"),))
     conn.commit(); return {"ok": True}
 
 @app.post("/admin/unblock")
 async def admin_unblock(payload: dict):
-    nick = payload.get("nick")
-    conn.execute("UPDATE users SET blocked=0 WHERE nick=?", (nick,))
+    u = get_user_by_token(payload.get("token"))
+    if not u or not u["is_admin"]: return {"ok": False, "error": "Только админ"}
+    conn.execute("UPDATE users SET blocked=0 WHERE nick=?", (payload.get("nick"),))
     conn.commit(); return {"ok": True}
 
 @app.post("/admin/rename")
 async def admin_rename(payload: dict):
-    old = payload.get("old"); new = payload.get("new")
+    u = get_user_by_token(payload.get("token"))
+    if not u or not u["is_admin"]: return {"ok": False, "error": "Только админ"}
+    old, new = payload.get("old"), payload.get("new")
     if not old or not new: return {"ok": False, "error": "Укажите старый и новый ник"}
     cur = conn.execute("SELECT nick FROM users WHERE nick=?", (new,))
     if cur.fetchone(): return {"ok": False, "error": "Новый ник занят"}
@@ -113,10 +115,9 @@ async def admin_rename(payload: dict):
 
 @app.post("/admin/messages")
 async def admin_messages(payload: dict):
-    token = payload.get("token")
-    u = get_user_by_token(token)
+    u = get_user_by_token(payload.get("token"))
     if not u or not u["is_admin"]: return {"ok": False, "error": "Только админ"}
-    a = payload.get("a"); b = payload.get("b")
+    a, b = payload.get("a"), payload.get("b")
     cur = conn.execute("""SELECT from_nick,to_nick,text,ts FROM messages
         WHERE (from_nick=? AND to_nick=?) OR (from_nick=? AND to_nick=?)
         ORDER BY ts ASC""", (a,b,b,a))
@@ -133,48 +134,38 @@ async def ws(ws: WebSocket):
             t = msg.get("type")
             if t == "hello":
                 nick = msg.get("nick")
-                clients[ws] = nick
-                online[nick] = ws
-                await ws.send_text(json.dumps({"type":"hello_ok","nick":nick}))
+                if nick:
+                    clients[ws] = nick
+                    online[nick] = ws
+                    await ws.send_text(json.dumps({"type":"hello_ok","nick":nick}))
             elif t == "message":
                 to = msg.get("to"); text = msg.get("text","")
                 from_nick = clients.get(ws)
-                if not from_nick: continue
+                if not from_nick or not to: continue
                 cur = conn.execute("SELECT blocked FROM users WHERE nick=?", (from_nick,))
                 r = cur.fetchone()
                 if r and r[0]:
-                    await ws.send_text(json.dumps({"type":"error","text":"Вы заблокированы"}))
-                    continue
+                    await ws.send_text(json.dumps({"type":"error","text":"Вы заблокированы"})); continue
                 conn.execute("INSERT INTO messages (from_nick,to_nick,text,ts) VALUES (?,?,?,?)",
                              (from_nick, to, text, int(time.time()*1000)))
                 conn.commit()
                 out = json.dumps({"type":"message","from":from_nick,"to":to,"text":text})
-                if to in online:
-                    await online[to].send_text(out)
+                if to in online: await online[to].send_text(out)
                 await ws.send_text(out)
             elif t == "history":
-                a = msg.get("a"); b = msg.get("b")
+                a, b = msg.get("a"), msg.get("b")
                 cur = conn.execute("""SELECT from_nick,to_nick,text,ts FROM messages
                     WHERE (from_nick=? AND to_nick=?) OR (from_nick=? AND to_nick=?)
                     ORDER BY ts ASC""", (a,b,b,a))
                 rows = [{"from":r[0],"to":r[1],"text":r[2],"ts":r[3]} for r in cur.fetchall()]
                 await ws.send_text(json.dumps({"type":"history","messages":rows}))
-            elif t == "call":
+            elif t in ("call","answer","ice","hangup"):
                 to = msg.get("to")
                 if to in online:
-                    await online[to].send_text(json.dumps({"type":"call","from":clients.get(ws),"sdp":msg.get("sdp")}))
-            elif t == "answer":
-                to = msg.get("to")
-                if to in online:
-                    await online[to].send_text(json.dumps({"type":"answer","from":clients.get(ws),"sdp":msg.get("sdp")}))
-            elif t == "ice":
-                to = msg.get("to")
-                if to in online:
-                    await online[to].send_text(json.dumps({"type":"ice","from":clients.get(ws),"candidate":msg.get("candidate")}))
-            elif t == "hangup":
-                to = msg.get("to")
-                if to in online:
-                    await online[to].send_text(json.dumps({"type":"hangup","from":clients.get(ws)}))
+                    payload = {"type": t, "from": clients.get(ws)}
+                    for k in ("sdp","candidate"):
+                        if k in msg: payload[k] = msg[k]
+                    await online[to].send_text(json.dumps(payload))
     except WebSocketDisconnect:
         if nick: online.pop(nick, None)
         clients.pop(ws, None)

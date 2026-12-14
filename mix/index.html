@@ -55,7 +55,7 @@
 </head>
 <body>
 
-<div id="version">MIX v1.3</div>
+<div id="version">MIX v1.4</div>
 
 <div id="auth">
   <h1>MIX</h1>
@@ -120,7 +120,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const SERVER = "https://mygame-production-45d467bb.up.railway.app";
   const API = SERVER;
   const WS_URL = SERVER.replace(/^http/, "ws") + "/ws";
-  const SESSION_KEY = 'mix_session_v3';
+  const SESSION_KEY = 'mix_session_v4';
 
   let ws = null, myNick = null, myNumber = null, myToken = null, isAdmin = false;
   let currentChat = null, allUsers = [], unread = {}, searchTab = 'users';
@@ -224,11 +224,11 @@ document.addEventListener('DOMContentLoaded', () => {
   $('sendBtn').onclick = () => { const t = $('msgInput').value.trim(); if (!t || !currentChat) return; ws.send(JSON.stringify({ type:'message', to:currentChat, text:t })); $('msgInput').value=''; };
   $('msgInput').addEventListener('keydown', e => { if (e.key === 'Enter') $('sendBtn').click(); });
 
-  $('adminBlock').onclick = async () => { await api('/admin/block', { nick:$('adminTarget').value }); alert('Заблокирован'); loadUsers(); };
-  $('adminUnblock').onclick = async () => { await api('/admin/unblock', { nick:$('adminTarget').value }); alert('Разблокирован'); loadUsers(); };
-  $('adminRename').onclick = async () => { const r = await api('/admin/rename', { old:$('adminTarget').value, new:$('adminNewNick').value }); if (r.ok) alert('Ник изменён'); else alert(r.error||'Ошибка'); loadUsers(); };
+  $('adminBlock').onclick = async () => { const r = await api('/admin/block', { token:myToken, nick:$('adminTarget').value }); if (r.ok===false) alert(r.error); else { alert('Заблокирован'); loadUsers(); } };
+  $('adminUnblock').onclick = async () => { const r = await api('/admin/unblock', { token:myToken, nick:$('adminTarget').value }); if (r.ok===false) alert(r.error); else { alert('Разблокирован'); loadUsers(); } };
+  $('adminRename').onclick = async () => { const r = await api('/admin/rename', { token:myToken, old:$('adminTarget').value, new:$('adminNewNick').value }); if (r.ok) { alert('Ник изменён'); loadUsers(); } else alert(r.error||'Ошибка'); };
   $('adminView').onclick = async () => {
-    const r = await api('/admin/messages', { token: myToken, a:$('adminChatA').value, b:$('adminChatB').value });
+    const r = await api('/admin/messages', { token:myToken, a:$('adminChatA').value, b:$('adminChatB').value });
     if (r.ok === false){ alert(r.error || 'Ошибка'); return; }
     $('messages').innerHTML = ''; r.forEach(x => addMsg(x.from, x.text, x.from === myNick));
     $('chatWith').textContent = 'Переписка ' + $('adminChatA').value + ' ↔ ' + $('adminChatB').value;
