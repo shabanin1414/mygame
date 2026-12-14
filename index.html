@@ -3,402 +3,180 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>Minecraft 3D — SWILL</title>
+<title>MIX — мессенджер (демо)</title>
 <script src="https://unpkg.com/@vkontakte/vk-bridge/dist/browser.min.js"></script>
 <style>
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
-  html,body { margin:0; height:100%; overflow:hidden; background:#0b0b0b; font-family:monospace; touch-action:none; }
-  #gameCanvas { display:block; width:100%; height:100%; }
-  #hud { position:fixed; top:10px; left:10px; z-index:10; color:#fff; text-shadow:0 0 4px #000; font-size:14px; }
-  #hearts { position:fixed; bottom:60px; left:10px; z-index:15; font-size:22px; color:#f33; text-shadow:0 0 4px #000; }
-  #upgrades { position:fixed; top:40px; left:10px; z-index:15; color:#0ff; text-shadow:0 0 4px #000; font-size:12px; }
-  #fps { position:fixed; top:10px; right:10px; z-index:15; color:#0f0; text-shadow:0 0 4px #000; font-size:12px; }
-  #hotbar { position:fixed; bottom:10px; left:50%; transform:translateX(-50%); display:flex; gap:4px; z-index:15; }
-  .slot { width:56px; height:40px; background:rgba(0,0,0,0.6); border:2px solid #444; display:flex; align-items:center; justify-content:center; font-size:11px; cursor:pointer; border-radius:4px; color:#aaa; position:relative; }
-  .slot.active { border-color:#0f0; color:#0f0; }
-  .slot .cnt { position:absolute; bottom:2px; right:4px; font-size:10px; color:#fff; }
-  .slot .ico { font-size:18px; }
-  #crosshair { position:fixed; top:50%; left:50%; width:14px; height:14px; transform:translate(-50%,-50%); z-index:12; pointer-events:none; }
-  #crosshair::before, #crosshair::after { content:""; position:absolute; background:#fff; box-shadow:0 0 2px #000; }
-  #crosshair::before { left:6px; top:0; width:2px; height:14px; }
-  #crosshair::after { top:6px; left:0; height:2px; width:14px; }
-  #funLog { position:fixed; bottom:110px; left:50%; transform:translateX(-50%); z-index:15; color:#fff; text-shadow:0 0 4px #000; font-size:12px; background:rgba(0,0,0,0.5); padding:6px 10px; border-radius:6px; display:none; }
-  #funLog.visible { display:block; }
-  #breakBar { position:fixed; top:50%; left:50%; transform:translate(-50%, 20px); width:80px; height:6px; background:#222; border:1px solid #555; z-index:13; display:none; }
-  #breakBar.visible { display:block; }
-  #breakBarFill { height:100%; width:0%; background:#0f0; }
-  .modal { position:fixed; inset:0; z-index:30; background:rgba(0,0,0,0.75); display:none; align-items:center; justify-content:center; }
-  .modal.visible { display:flex; }
-  .modal-box { background:#1c1c1c; border:2px solid #555; border-radius:10px; padding:16px; min-width:420px; max-width:92vw; color:#eee; font-size:13px; max-height:90vh; overflow-y:auto; }
-  .modal-box h2 { margin:0 0 12px; color:#0f0; font-size:16px; }
-  .inv-grid { display:grid; grid-template-columns:repeat(9, 1fr); gap:4px; margin-bottom:10px; }
-  .inv-item { background:#2a2a2a; border:1px solid #444; border-radius:4px; padding:4px; cursor:pointer; font-size:10px; min-height:44px; display:flex; flex-direction:column; align-items:center; justify-content:center; position:relative; }
-  .inv-item .cnt { color:#0f0; font-weight:bold; }
-  .inv-item .ico { font-size:16px; }
-  .craft-list { max-height:260px; overflow-y:auto; }
-  .craft-item { display:flex; justify-content:space-between; align-items:center; background:#2a2a2a; border:1px solid #444; border-radius:4px; padding:6px 10px; margin:4px 0; font-size:12px; }
-  .craft-item button { background:#060; color:#fff; border:none; border-radius:4px; padding:4px 10px; cursor:pointer; font-family:monospace; }
-  .craft-item button:disabled { background:#333; color:#777; cursor:not-allowed; }
-  .btn { background:#060; color:#fff; border:none; border-radius:6px; padding:8px 14px; cursor:pointer; font-family:monospace; font-size:13px; margin:4px; }
-  .btn.red { background:#a00; }
-  .btn.gray { background:#444; }
-  .close-btn { background:#a00; color:#fff; border:none; border-radius:4px; padding:6px 12px; cursor:pointer; font-family:monospace; margin-top:8px; }
-  #hint { position:fixed; bottom:60px; left:50%; transform:translateX(-50%); color:#fff; text-shadow:0 0 4px #000; font-size:12px; z-index:12; }
-  #joystick { position:fixed; left:20px; bottom:20px; width:120px; height:120px; border-radius:50%; background:rgba(0,0,0,0.3); border:2px solid rgba(255,255,255,0.4); z-index:20; display:none; touch-action:none; }
-  #joystickKnob { position:absolute; left:40px; top:40px; width:40px; height:40px; border-radius:50%; background:rgba(255,255,255,0.6); pointer-events:none; }
-  #mobileButtons { position:fixed; right:20px; bottom:20px; z-index:20; display:none; flex-direction:column; gap:8px; align-items:flex-end; }
-  .mbtn { width:56px; height:56px; border-radius:50%; background:rgba(0,0,0,0.5); border:2px solid rgba(255,255,255,0.5); color:#fff; font-size:20px; display:flex; align-items:center; justify-content:center; user-select:none; touch-action:none; }
-  .mbtn:active { background:rgba(0,200,0,0.5); }
-  #mobileRow { display:flex; gap:8px; }
-  .world-card { background:#2a2a2a; border:1px solid #444; border-radius:6px; padding:10px; margin:6px 0; display:flex; justify-content:space-between; align-items:center; }
-  .world-card .meta { font-size:11px; color:#888; }
-  #menu { position:fixed; inset:0; z-index:40; background:#111; display:flex; align-items:center; justify-content:center; flex-direction:column; color:#eee; }
-  #menu h1 { color:#0f0; margin-bottom:20px; }
-  #menu .row { margin:6px 0; }
-  input[type=text] { background:#2a2a2a; border:1px solid #444; color:#eee; padding:6px 10px; border-radius:4px; font-family:monospace; }
-  #loading { position:fixed; inset:0; z-index:35; background:#111; display:none; align-items:center; justify-content:center; flex-direction:column; color:#0f0; }
-  #loading.visible { display:flex; }
-  #loadingBar { width:300px; height:8px; background:#222; border:1px solid #555; margin-top:12px; }
-  #loadingFill { height:100%; width:0%; background:#0f0; transition:width .2s; }
-  #onlineInfo { position:fixed; top:10px; left:50%; transform:translateX(-50%); z-index:15; color:#0ff; text-shadow:0 0 4px #000; font-size:12px; }
-  @media (max-width: 900px) {
-    #hud { font-size:11px; }
-    #hearts { font-size:18px; bottom:130px; }
-    #upgrades { font-size:10px; }
-    #fps { font-size:10px; }
-    #hotbar { bottom:80px; }
-    .slot { width:44px; height:34px; font-size:9px; }
-    .slot .ico { font-size:14px; }
-    .modal-box { min-width:auto; width:92vw; padding:10px; }
-    .inv-grid { grid-template-columns:repeat(6, 1fr); }
-    #hint { display:none; }
+  html,body { margin:0; height:100%; background:#0f1115; color:#eee; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+  #auth { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; flex-direction:column; background:#0f1115; z-index:10; }
+  #auth h1 { color:#4f9cff; margin:0 0 16px; }
+  #auth input { display:block; width:260px; margin:6px 0; padding:10px; border-radius:8px; border:1px solid #333; background:#1a1d24; color:#eee; font-size:14px; }
+  #auth button { width:260px; margin:6px 0; padding:10px; border-radius:8px; border:none; background:#4f9cff; color:#fff; font-size:14px; cursor:pointer; }
+  #auth button.secondary { background:#333; }
+  #auth .err { color:#ff5555; font-size:13px; margin-top:8px; }
+  #app { display:none; height:100%; }
+  #sidebar { position:fixed; left:0; top:0; bottom:0; width:280px; background:#151821; border-right:1px solid #222; display:flex; flex-direction:column; }
+  #me { padding:12px; border-bottom:1px solid #222; font-size:13px; }
+  #me b { color:#4f9cff; }
+  #search { margin:8px; padding:8px; border-radius:8px; border:1px solid #333; background:#1a1d24; color:#eee; font-size:13px; }
+  #users { flex:1; overflow-y:auto; }
+  .user { padding:10px 12px; border-bottom:1px solid #222; cursor:pointer; font-size:14px; }
+  .user:hover { background:#1e2230; }
+  .user .num { font-size:11px; color:#888; }
+  #chat { position:fixed; left:280px; right:0; top:0; bottom:0; display:flex; flex-direction:column; }
+  #chatHeader { padding:12px; border-bottom:1px solid #222; font-size:14px; display:flex; justify-content:space-between; align-items:center; }
+  #messages { flex:1; overflow-y:auto; padding:12px; }
+  .msg { margin:6px 0; padding:8px 12px; border-radius:10px; max-width:70%; word-wrap:break-word; font-size:14px; }
+  .msg.me { background:#4f9cff; color:#fff; margin-left:auto; }
+  .msg.other { background:#232733; color:#eee; }
+  #inputRow { display:flex; padding:10px; border-top:1px solid #222; gap:8px; }
+  #inputRow input { flex:1; padding:10px; border-radius:8px; border:1px solid #333; background:#1a1d24; color:#eee; font-size:14px; }
+  #inputRow button { padding:10px 16px; border-radius:8px; border:none; background:#4f9cff; color:#fff; cursor:pointer; }
+  #callBtn { background:#2ecc71; }
+  #adminPanel { display:none; padding:10px; border-top:1px solid #222; font-size:12px; }
+  #adminPanel input { width:100%; margin:4px 0; padding:6px; border-radius:6px; border:1px solid #333; background:#1a1d24; color:#eee; }
+  #adminPanel button { width:100%; margin:4px 0; padding:6px; border-radius:6px; border:none; background:#555; color:#fff; cursor:pointer; }
+  #callScreen { position:fixed; inset:0; background:#000; display:none; z-index:20; flex-direction:column; align-items:center; justify-content:center; color:#fff; }
+  #callScreen button { margin:8px; padding:10px 20px; border-radius:8px; border:none; background:#e74c3c; color:#fff; font-size:14px; cursor:pointer; }
+  @media (max-width: 700px) {
+    #sidebar { width:100%; position:static; height:40%; }
+    #chat { left:0; top:40%; }
   }
 </style>
 </head>
 <body>
 
-<div id="menu">
-  <h1>⛏ MINECRAFT 3D — SWILL</h1>
-  <div class="row">
-    <input type="text" id="worldName" placeholder="Название мира" value="Мой мир">
-    <button class="btn" id="btnCreate">Создать мир</button>
-  </div>
-  <div class="row">
-    <button class="btn gray" id="btnOnline">Онлайн-миры</button>
-    <button class="btn gray" id="btnRefresh">Обновить</button>
-  </div>
-  <div id="worldsList" style="max-height:220px; overflow-y:auto; width:420px; margin-top:10px;"></div>
+<div id="auth">
+  <h1>MIX</h1>
+  <input id="nick" placeholder="Ник">
+  <input id="password" placeholder="Пароль" type="password">
+  <button id="btnRegister">Создать аккаунт</button>
+  <button id="btnLogin" class="secondary">Войти</button>
+  <div class="err" id="authErr"></div>
 </div>
 
-<div id="loading"><div>Генерация мира...</div><div id="loadingBar"><div id="loadingFill"></div></div></div>
-<div id="onlineInfo"></div>
-<div id="hud">Сломано: <span id="mined">0</span> | Поставлено: <span id="placed">0</span> | F — модификации</div>
-<div id="hearts"></div>
-<div id="upgrades"></div>
-<div id="fps">FPS: 0</div>
-<div id="hotbar"></div>
-<div id="crosshair"></div>
-<div id="breakBar"><div id="breakBarFill"></div></div>
-<div id="funLog"></div>
-<div id="hint">WASD — движение, ЛКМ — сломать, ПКМ — поставить, E — инвентарь, C — верстак, Q — выбросить, F — модификации</div>
-<div id="joystick"><div id="joystickKnob"></div></div>
-<div id="mobileButtons">
-  <div id="mobileRow"><div class="mbtn" id="mJump">⤒</div><div class="mbtn" id="mDrop">⤓</div></div>
-  <div id="mobileRow"><div class="mbtn" id="mInv">🎒</div><div class="mbtn" id="mCraft">🛠</div></div>
-  <div id="mobileRow"><div class="mbtn" id="mPlace">⬛</div><div class="mbtn" id="mBreak">⛏</div></div>
+<div id="app">
+  <div id="sidebar">
+    <div id="me">Вы: <b id="myNick"></b> <span id="myNumber"></span></div>
+    <input id="search" placeholder="Поиск по нику...">
+    <div id="users"></div>
+    <div id="adminPanel">
+      <div>Админ-панель</div>
+      <input id="adminTarget" placeholder="Ник пользователя">
+      <button id="adminBlock">Заблокировать</button>
+      <button id="adminUnblock">Разблокировать</button>
+      <input id="adminNewNick" placeholder="Новый ник">
+      <button id="adminRename">Сменить ник</button>
+      <input id="adminChatA" placeholder="Чат A (ник)">
+      <input id="adminChatB" placeholder="Чат B (ник)">
+      <button id="adminView">Смотреть переписку</button>
+    </div>
+  </div>
+  <div id="chat">
+    <div id="chatHeader">
+      <span id="chatWith">Выберите чат</span>
+      <button id="callBtn">Позвонить</button>
+    </div>
+    <div id="messages"></div>
+    <div id="inputRow">
+      <input id="msgInput" placeholder="Сообщение...">
+      <button id="sendBtn">Отправить</button>
+    </div>
+  </div>
 </div>
 
-<div class="modal" id="invModal"><div class="modal-box"><h2>Инвентарь</h2><div class="inv-grid" id="invGrid"></div><button class="close-btn" onclick="closeInv()">Закрыть (E)</button></div></div>
-<div class="modal" id="craftModal"><div class="modal-box"><h2>Верстак — Крафты</h2><div class="craft-list" id="craftList"></div><button class="close-btn" onclick="closeCraft()">Закрыть (C)</button></div></div>
-<div class="modal" id="modModal"><div class="modal-box"><h2>Модификации</h2>
-  <div class="row"><label><input type="checkbox" id="mSpeed"> Speedhack</label></div>
-  <div class="row"><label><input type="checkbox" id="mAuto"> Auto-clicker</label></div>
-  <div class="row"><label><input type="checkbox" id="mTrig"> Triggerbot</label></div>
-  <div class="row"><label><input type="checkbox" id="mSearch"> x2 искать браузер</label></div>
-  <div class="row"><label><input type="checkbox" id="mLuck"> x100m удачи Яндекс</label></div>
-  <div class="row"><label><input type="checkbox" id="mAdmin"> admin abuse browser</label></div>
-  <div class="row">Скорость: <input type="range" id="mSpeedVal" min="1" max="10" step="0.5" value="3"> <span id="speedVal">3.0x</span></div>
-  <button class="close-btn" onclick="closeMod()">Закрыть (F)</button>
-</div></div>
+<div id="callScreen">
+  <div id="callText">Звонок...</div>
+  <button id="endCall">Завершить</button>
+</div>
 
-<script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
 <script>
-if (window.vkBridge) { vkBridge.send('VKWebAppInit').catch(() => {}); }
+if (window.vkBridge) vkBridge.send('VKWebAppInit').catch(()=>{});
 
-const WS_URL = "";
-const SAVE_KEY = 'swill_worlds_v1';
-let currentWorldId = null, worldSeed = 12345, worldDelta = {};
-let online = false, ws = null, otherPlayers = {}, playerName = "Игрок";
+const USERS_KEY = 'mix_users_v1';
+const MSG_KEY = 'mix_messages_v1';
+let myNick = null, myNumber = null, isAdmin = false, currentChat = null;
 
-function key(x,y,z){ return x+","+y+","+z; }
-function loadWorlds(){ try { return JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'); } catch(e){ return {}; } }
-function saveWorlds(w){ localStorage.setItem(SAVE_KEY, JSON.stringify(w)); }
+const $ = id => document.getElementById(id);
+function loadUsers(){ try { return JSON.parse(localStorage.getItem(USERS_KEY) || '{}'); } catch(e){ return {}; } }
+function saveUsers(u){ localStorage.setItem(USERS_KEY, JSON.stringify(u)); }
+function loadMsgs(){ try { return JSON.parse(localStorage.getItem(MSG_KEY) || '[]'); } catch(e){ return []; } }
+function saveMsgs(m){ localStorage.setItem(MSG_KEY, JSON.stringify(m)); }
 
-const menuEl = document.getElementById('menu');
-const worldsListEl = document.getElementById('worldsList');
-
-function renderWorldsList(){
-  const worlds = loadWorlds(); worldsListEl.innerHTML = '';
-  const ids = Object.keys(worlds);
-  if (!ids.length) { worldsListEl.innerHTML = '<div style="color:#888">Сохранённых миров нет</div>'; return; }
-  for (const id of ids) {
-    const w = worlds[id];
-    const div = document.createElement('div'); div.className = 'world-card';
-    div.innerHTML = `<div><b>${w.name}</b><div class="meta">сид ${w.seed} • ${new Date(w.savedAt).toLocaleString()}</div></div>`;
-    const btns = document.createElement('div');
-    const play = document.createElement('button'); play.className='btn'; play.textContent='Играть';
-    play.onclick = () => startGame(id, w);
-    const del = document.createElement('button'); del.className='btn red'; del.textContent='Удалить';
-    del.onclick = () => { const ww = loadWorlds(); delete ww[id]; saveWorlds(ww); renderWorldsList(); };
-    btns.appendChild(play); btns.appendChild(del); div.appendChild(btns);
-    worldsListEl.appendChild(div);
-  }
-}
-renderWorldsList();
-
-document.getElementById('btnCreate').onclick = () => {
-  const name = document.getElementById('worldName').value.trim() || 'Мир';
-  const id = 'w' + Date.now().toString(36);
-  const seed = Math.floor(Math.random()*1e9);
-  const worlds = loadWorlds();
-  worlds[id] = { name, seed, delta:{}, savedAt: Date.now() };
-  saveWorlds(worlds);
-  startGame(id, worlds[id]);
+$('btnRegister').onclick = () => {
+  const nick = $('nick').value.trim(), pw = $('password').value;
+  if (!nick || !pw){ $('authErr').textContent = 'Введите ник и пароль'; return; }
+  const users = loadUsers();
+  if (users[nick]){ $('authErr').textContent = 'Ник уже занят'; return; }
+  const number = 'MIX-' + (100000 + Object.keys(users).length + 1);
+  users[nick] = { password: pw, number, blocked: false };
+  saveUsers(users);
+  myNick = nick; myNumber = number; isAdmin = (nick === 'admin');
+  enterApp();
 };
-document.getElementById('btnRefresh').onclick = renderWorldsList;
-document.getElementById('btnOnline').onclick = () => {
-  if (!WS_URL) { alert('Онлайн не настроен: WS_URL пуст в коде.'); return; }
-  connectOnline();
+$('btnLogin').onclick = () => {
+  const nick = $('nick').value.trim(), pw = $('password').value;
+  const users = loadUsers(); const u = users[nick];
+  if (!u || u.password !== pw){ $('authErr').textContent = 'Неверный ник или пароль'; return; }
+  if (u.blocked){ $('authErr').textContent = 'Вы заблокированы'; return; }
+  myNick = nick; myNumber = u.number; isAdmin = (nick === 'admin');
+  enterApp();
 };
 
-const loadingEl = document.getElementById('loading');
-const loadingFill = document.getElementById('loadingFill');
-
-function startGame(id, world){
-  currentWorldId = id; worldSeed = world.seed || 12345; worldDelta = world.delta || {};
-  menuEl.style.display = 'none'; loadingEl.classList.add('visible'); loadingFill.style.width = '0%';
-  let progress = 0;
-  const timer = setInterval(() => {
-    progress += 10; loadingFill.style.width = progress + '%';
-    if (progress >= 100) { clearInterval(timer); loadingEl.classList.remove('visible'); initGame(); }
-  }, 150);
+function enterApp(){
+  $('auth').style.display = 'none'; $('app').style.display = 'block';
+  $('myNick').textContent = myNick; $('myNumber').textContent = myNumber;
+  if (isAdmin) $('adminPanel').style.display = 'block';
+  renderUsers();
 }
 
-let scene, camera, renderer, sun, ambient, blocks, instanced, dummy, batchMode;
-const MAX_INSTANCES = 200000;
-const CHUNK = 16;
-let generatedChunks = new Set();
-
-function initThree(){
-  scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x87ceeb);
-  scene.fog = new THREE.Fog(0x87ceeb, 40, 140);
-  camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 300);
-  renderer = new THREE.WebGLRenderer({ antialias:true });
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  renderer.domElement.id = 'gameCanvas';
-  document.body.appendChild(renderer.domElement);
-  sun = new THREE.DirectionalLight(0xffffff, 1.0); sun.position.set(30,60,20); sun.castShadow = true; scene.add(sun);
-  ambient = new THREE.AmbientLight(0xffffff, 0.55); scene.add(ambient);
-  initInstanced();
+function renderUsers(){
+  const users = loadUsers(); const q = $('search').value.toLowerCase();
+  const box = $('users'); box.innerHTML = '';
+  Object.entries(users).filter(([n]) => n !== myNick && n.toLowerCase().includes(q)).forEach(([n, u]) => {
+    const d = document.createElement('div'); d.className = 'user';
+    d.innerHTML = `<b>${n}</b><div class="num">${u.number}${u.blocked?' • заблокирован':''}</div>`;
+    d.onclick = () => openChat(n); box.appendChild(d);
+  });
 }
+$('search').oninput = renderUsers;
 
-function makeTexture(base, dark, light, pattern){
-  const c = document.createElement('canvas'); c.width=16; c.height=16;
-  const ctx = c.getContext('2d'); ctx.fillStyle = base; ctx.fillRect(0,0,16,16);
-  for (let i=0;i<pattern;i++){ ctx.fillStyle = Math.random()<0.5?dark:light; ctx.fillRect(Math.floor(Math.random()*16), Math.floor(Math.random()*16), 1, 1); }
-  const tex = new THREE.CanvasTexture(c); tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestFilter; return tex;
+function openChat(nick){
+  currentChat = nick; $('chatWith').textContent = 'Чат с ' + nick;
+  renderMessages();
 }
-const blockTextures = {
-  1: makeTexture('#4caf50','#2e7d32','#81c784',40),
-  2: makeTexture('#6b4a2b','#4a3220','#8a6340',40),
-  3: makeTexture('#7a7a7a','#5a5a5a','#9a9a9a',40),
-  4: makeTexture('#8b5a2b','#5e3d1c','#b07a3f',30),
-  5: makeTexture('#c9a227','#8a6f1a','#e8c94a',25),
-  6: makeTexture('#222222','#111111','#444444',30),
-  7: makeTexture('#2a6fdb','#1a4fa0','#5a9fff',30),
+function renderMessages(){
+  const msgs = loadMsgs().filter(m => (m.from === myNick && m.to === currentChat) || (m.from === currentChat && m.to === myNick));
+  const box = $('messages'); box.innerHTML = '';
+  msgs.forEach(m => addMsg(m.from, m.text, m.from === myNick));
+}
+function addMsg(from, text, me){
+  const d = document.createElement('div'); d.className = 'msg ' + (me?'me':'other');
+  d.textContent = (me?'':from+': ') + text;
+  $('messages').appendChild(d); $('messages').scrollTop = $('messages').scrollHeight;
+}
+$('sendBtn').onclick = () => {
+  const t = $('msgInput').value.trim(); if (!t || !currentChat) return;
+  const msgs = loadMsgs(); msgs.push({ from:myNick, to:currentChat, text:t, ts:Date.now() }); saveMsgs(msgs);
+  addMsg(myNick, t, true); $('msgInput').value = '';
 };
 
-function initInstanced(){
-  blocks = new Map(); instanced = {};
-  const boxGeo = new THREE.BoxGeometry(1,1,1);
-  for (const id of [1,2,3,4,5,6,7]){
-    const mat = new THREE.MeshLambertMaterial({ map: blockTextures[id], transparent: id===7, opacity: id===7?0.7:1 });
-    const mesh = new THREE.InstancedMesh(boxGeo, mat, MAX_INSTANCES);
-    mesh.count = 0; mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false;
-    scene.add(mesh); instanced[id] = mesh;
-  }
-  dummy = new THREE.Object3D(); batchMode = false;
-}
+$('adminBlock').onclick = () => { const u = loadUsers(); const t = $('adminTarget').value.trim(); if (u[t]){ u[t].blocked = true; saveUsers(u); alert('Заблокирован'); renderUsers(); } };
+$('adminUnblock').onclick = () => { const u = loadUsers(); const t = $('adminTarget').value.trim(); if (u[t]){ u[t].blocked = false; saveUsers(u); alert('Разблокирован'); renderUsers(); } };
+$('adminRename').onclick = () => { const u = loadUsers(); const t = $('adminTarget').value.trim(), n = $('adminNewNick').value.trim(); if (u[t] && n && !u[n]){ u[n] = u[t]; delete u[t]; saveUsers(u); alert('Ник изменён'); renderUsers(); } };
+$('adminView').onclick = () => {
+  const a = $('adminChatA').value.trim(), b = $('adminChatB').value.trim();
+  const msgs = loadMsgs().filter(m => (m.from === a && m.to === b) || (m.from === b && m.to === a));
+  $('messages').innerHTML = ''; msgs.forEach(m => addMsg(m.from, m.text, m.from === myNick));
+  $('chatWith').textContent = 'Переписка ' + a + ' ↔ ' + b;
+};
 
-function rebuildInstanced(){
-  const byId = {}; for (const id of [1,2,3,4,5,6,7]) byId[id] = [];
-  for (const b of blocks.values()) if (byId[b.id]) byId[b.id].push(b);
-  for (const id of [1,2,3,4,5,6,7]){
-    const arr = byId[id], mesh = instanced[id], n = Math.min(arr.length, MAX_INSTANCES);
-    mesh.count = n;
-    for (let i=0;i<n;i++){ const b = arr[i]; dummy.position.set(b.x+0.5, b.y+0.5, b.z+0.5); dummy.updateMatrix(); mesh.setMatrixAt(i, dummy.matrix); }
-    mesh.instanceMatrix.needsUpdate = true;
-  }
-}
-function addBlock(x,y,z,id){ if (y<0) return; const k = key(x,y,z); if (blocks.has(k)) return; blocks.set(k,{x,y,z,id}); if (!batchMode) rebuildInstanced(); }
-function removeBlock(x,y,z){ const k = key(x,y,z); if (!blocks.has(k)) return false; blocks.delete(k); if (!batchMode) rebuildInstanced(); return true; }
-
-function hash2(x,z){ let h = x*374761393 + z*668265263; h = (h ^ (h>>13)) * 1274126177; return ((h ^ (h>>16)) & 0xffff)/0xffff; }
-function smooth(t){ return t*t*(3-2*t); }
-function noise2(x,z){ const x0=Math.floor(x), z0=Math.floor(z); const xf=x-x0, zf=z-z0; const a=hash2(x0,z0), b=hash2(x0+1,z0), c=hash2(x0,z0+1), d=hash2(x0+1,z0+1); const u=smooth(xf), v=smooth(zf); return a*(1-u)*(1-v)+b*u*(1-v)+c*(1-u)*v+d*u*v; }
-function fbm(x,z){ let v=0, amp=0.5, freq=1; for (let i=0;i<4;i++){ v+=noise2(x*freq,z*freq)*amp; freq*=2; amp*=0.5; } return v; }
-
-function generateChunk(cx, cz){
-  const ck = cx + "," + cz; if (generatedChunks.has(ck)) return; generatedChunks.add(ck);
-  batchMode = true;
-  for (let x = cx*CHUNK; x < (cx+1)*CHUNK; x++){
-    for (let z = cz*CHUNK; z < (cz+1)*CHUNK; z++){
-      const n = fbm(x*0.05 + worldSeed, z*0.05 + worldSeed);
-      const h = Math.floor(5 + n * 6);
-      for (let y = 0; y < h+1; y++){
-        let id;
-        if (y === 0) id = 6;
-        else if (y === h) id = 1;
-        else if (y >= h-3) id = 2;
-        else id = (Math.random()<0.06) ? 5 : 3;
-        addBlock(x,y,z,id);
-      }
-    }
-  }
-  batchMode = false; rebuildInstanced();
-  for (const k in worldDelta){ const [x,y,z] = k.split(',').map(Number); const id = worldDelta[k]; if (id === 0) removeBlock(x,y,z); else addBlock(x,y,z,id); }
-}
-function ensureChunksAround(px, pz, radius=2){
-  const cx = Math.floor(px / CHUNK), cz = Math.floor(pz / CHUNK);
-  for (let dx=-radius; dx<=radius; dx++) for (let dz=-radius; dz<=radius; dz++) generateChunk(cx+dx, cz+dz);
-}
-
-// ===== Игрок =====
-let player = { pos:new THREE.Vector3(8,12,8), yaw:0, pitch:0, onGround:false, vel:new THREE.Vector3(), hp:20, maxHp:20 };
-let keys = {};
-let isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
-let selectedSlot = 0;
-let mined = 0, placed = 0;
-let breaking = { key:null, progress:0, target:null };
-let highlight = null;
-let particles = [];
-let droppedItems = [];
-let upgrades = { miningSpeed:1.0, luck:1.0, jump:1.0 };
-let dayTime = 0;
-let bobTime = 0;
-let audioCtx = null;
-let cheatState = { speedhack:false, autoclicker:false, triggerbot:false, speed:3.0, x2_search:false, x100m_luck:false, admin_abuse:false };
-let joyVec = { x:0, y:0 };
-
-const inventory = { earth:16, stone:16, wood:16, ore:8, wood_pick:1 };
-const blockToInv = { 1:'earth', 2:'stone', 3:'wood', 4:'ore', 5:'ore', 6:null, 7:null };
-const invIcons = { earth:'🟫', stone:'⬜', wood:'🟫', ore:'🟨', planks:'🟧', sticks:'🟤', crafting_table:'🛠', torch:'🔥', stone_bricks:'🧱', wood_pick:'⛏', stone_pick:'⛏', iron_pick:'⛏' };
-const RECIPES = [
-  { id:'planks', name:'Доски (2 шт)', need:{wood:1}, give:{planks:2} },
-  { id:'sticks', name:'Палки (4 шт)', need:{planks:1}, give:{sticks:4} },
-  { id:'crafting_table', name:'Верстак', need:{planks:4}, give:{crafting_table:1} },
-  { id:'torch', name:'Факел (4 шт)', need:{sticks:1, ore:1}, give:{torch:4} },
-  { id:'stone_bricks', name:'Каменный кирпич (4 шт)', need:{stone:2}, give:{stone_bricks:4} },
-  { id:'wood_pick', name:'Деревянная кирка', need:{planks:3, sticks:2}, give:{wood_pick:1} },
-  { id:'stone_pick', name:'Каменная кирка', need:{stone:3, sticks:2}, give:{stone_pick:1} },
-  { id:'iron_pick', name:'Железная кирка', need:{ore:3, sticks:2}, give:{iron_pick:1} },
-];
-for (const r of RECIPES) for (const k in r.give) if (!(k in inventory)) inventory[k] = 0;
-
-const hotbarKeys = ['earth','stone','wood','ore','wood_pick','stone_pick','iron_pick'];
-const minedEl = document.getElementById('mined');
-const placedEl = document.getElementById('placed');
-const funLog = document.getElementById('funLog');
-const breakBar = document.getElementById('breakBar');
-const breakFill = document.getElementById('breakBarFill');
-const fpsEl = document.getElementById('fps');
-
-function logFun(text){ funLog.textContent = text; funLog.classList.add('visible'); clearTimeout(logFun._t); logFun._t = setTimeout(() => funLog.classList.remove('visible'), 2500); }
-function renderHearts(){ const el = document.getElementById('hearts'); const full = Math.floor(player.hp/2), half = player.hp%2; let s=''; for (let i=0;i<10;i++) s += (i<full)?'❤':(i===full&&half)?'💔':'🖤'; el.textContent = s; }
-function renderUpgrades(){ document.getElementById('upgrades').textContent = `⛏ ×${upgrades.miningSpeed.toFixed(1)} | 🍀 ×${upgrades.luck.toFixed(1)} | 🦘 ×${upgrades.jump.toFixed(1)}`; }
-function renderHotbar(){ const hb = document.getElementById('hotbar'); hb.innerHTML = ''; hotbarKeys.forEach((k,i) => { const div = document.createElement('div'); div.className = 'slot' + (i===selectedSlot?' active':''); div.innerHTML = `<span class="ico">${invIcons[k]||'?'}</span><span class="cnt">${inventory[k]||0}</span>`; div.onclick = () => { selectedSlot = i; renderHotbar(); }; hb.appendChild(div); }); }
-function renderInventory(){ const grid = document.getElementById('invGrid'); if (!grid) return; if (grid.children.length !== Object.keys(inventory).length){ grid.innerHTML = ''; for (const k of Object.keys(inventory)){ const div = document.createElement('div'); div.className = 'inv-item'; div.dataset.key = k; div.innerHTML = `<span class="ico">${invIcons[k]||'?'}</span><span>${k}</span><span class="cnt">0</span>`; grid.appendChild(div); } } for (const [k,v] of Object.entries(inventory)){ const el = grid.querySelector(`[data-key="${k}"] .cnt`); if (el) el.textContent = v; } }
-function canCraft(r){ for (const [k,v] of Object.entries(r.need)) if ((inventory[k]||0) < v) return false; return true; }
-function craft(r){ if (!canCraft(r)) return; for (const [k,v] of Object.entries(r.need)) inventory[k] -= v; for (const [k,v] of Object.entries(r.give)) inventory[k] = (inventory[k]||0) + v; renderInventory(); renderHotbar(); renderCraftList(); logFun(`🔨 Скрафчено: ${r.name}`); }
-function renderCraftList(){ const list = document.getElementById('craftList'); if (!list) return; list.innerHTML = ''; for (const r of RECIPES){ const div = document.createElement('div'); div.className = 'craft-item'; const needStr = Object.entries(r.need).map(([k,v]) => `${k}×${v}`).join(', '); div.innerHTML = `<span>${r.name} <small style="color:#888">(${needStr})</small></span>`; const btn = document.createElement('button'); btn.textContent='Крафт'; btn.disabled = !canCraft(r); btn.onclick = () => craft(r); div.appendChild(btn); list.appendChild(div); } }
-function addToInventory(k, count=1){ inventory[k] = (inventory[k]||0) + count; renderInventory(); renderHotbar(); }
-function openInv(){ document.getElementById('invModal').classList.add('visible'); renderInventory(); if (document.exitPointerLock) document.exitPointerLock(); }
-function closeInv(){ document.getElementById('invModal').classList.remove('visible'); }
-function openCraft(){ document.getElementById('craftModal').classList.add('visible'); renderCraftList(); if (document.exitPointerLock) document.exitPointerLock(); }
-function closeCraft(){ document.getElementById('craftModal').classList.remove('visible'); }
-function toggleInv(){ const m = document.getElementById('invModal'); m.classList.contains('visible') ? closeInv() : openInv(); }
-function toggleCraft(){ const m = document.getElementById('craftModal'); m.classList.contains('visible') ? closeCraft() : openCraft(); }
-function toggleMod(){ const m = document.getElementById('modModal'); m.classList.contains('visible') ? m.classList.remove('visible') : m.classList.add('visible'); if (document.exitPointerLock) document.exitPointerLock(); }
-function closeMod(){ document.getElementById('modModal').classList.remove('visible'); }
-window.closeInv = closeInv; window.closeCraft = closeCraft; window.closeMod = closeMod;
-
-function bindMods(){ const map = { mSpeed:'speedhack', mAuto:'autoclicker', mTrig:'triggerbot', mSearch:'x2_search', mLuck:'x100m_luck', mAdmin:'admin_abuse' }; for (const [id,key] of Object.entries(map)){ const el = document.getElementById(id); el.onchange = () => { cheatState[key] = el.checked; }; } const sv = document.getElementById('mSpeedVal'); sv.oninput = () => { cheatState.speed = parseFloat(sv.value); document.getElementById('speedVal').textContent = cheatState.speed.toFixed(1) + 'x'; }; }
-
-const particleGeo = new THREE.BoxGeometry(0.12,0.12,0.12);
-function spawnParticles(x,y,z,color){ for (let i=0;i<8;i++){ const m = new THREE.Mesh(particleGeo, new THREE.MeshBasicMaterial({ color })); m.position.set(x+Math.random(), y+Math.random(), z+Math.random()); scene.add(m); particles.push({ mesh:m, vel:new THREE.Vector3((Math.random()-0.5)*3, Math.random()*3, (Math.random()-0.5)*3), life:0.6 }); } }
-function updateParticles(dt){ for (let i=particles.length-1;i>=0;i--){ const p = particles[i]; p.life -= dt; p.mesh.position.addScaledVector(p.vel, dt); p.vel.y -= 9.8*dt; if (p.life <= 0){ scene.remove(p.mesh); particles.splice(i,1); } } }
-function playSound(freq, dur=0.08, type='square'){ try { if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)(); const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.type = type; o.frequency.value = freq; g.gain.value = 0.05; o.connect(g); g.connect(audioCtx.destination); o.start(); g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur); o.stop(audioCtx.currentTime + dur); } catch(e){} }
-
-const raycaster = new THREE.Raycaster();
-const center = new THREE.Vector2(0,0);
-function getTargetBlock(maxDist=6){ raycaster.setFromCamera(center, camera); raycaster.far = maxDist; const meshes = [instanced[1],instanced[2],instanced[3],instanced[4],instanced[5],instanced[6],instanced[7]]; const hits = raycaster.intersectObjects(meshes, false); if (!hits.length) return null; const h = hits[0], mesh = h.object, id = Object.keys(instanced).find(k => instanced[k] === mesh); const idx = h.instanceId, m = new THREE.Matrix4(); mesh.getMatrixAt(idx, m); const pos = new THREE.Vector3(); pos.setFromMatrixPosition(m); return { mesh, block:{ x:Math.round(pos.x-0.5), y:Math.round(pos.y-0.5), z:Math.round(pos.z-0.5), id:parseInt(id,10) }, point:h.point, normal:h.face.normal }; }
-function setHighlight(target){ if (!cheatState.triggerbot || !target){ if (highlight){ scene.remove(highlight); highlight = null; } return; } if (!highlight){ highlight = new THREE.Mesh(new THREE.BoxGeometry(1.02,1.02,1.02), new THREE.MeshBasicMaterial({ color:0x00ff00, wireframe:true })); scene.add(highlight); } const b = target.block; highlight.position.set(b.x+0.5, b.y+0.5, b.z+0.5); }
-function blockIntersectsPlayer(bx,by,bz){ const px0=player.pos.x-0.3, px1=player.pos.x+0.3, py0=player.pos.y-1.8, py1=player.pos.y, pz0=player.pos.z-0.3, pz1=player.pos.z+0.3; return (px0<bx+1 && px1>bx) && (py0<by+1 && py1>by) && (pz0<bz+1 && pz1>bz); }
-
-function breakBlockInstant(target){ if (!target) return; const b = target.block; if (b.id === 6){ logFun("⛔ Бедрок нельзя сломать"); return; } const color = b.id===1?0x4caf50:b.id===2?0x6b4a2b:b.id===3?0x7a7a7a:b.id===4?0x8b5a2b:b.id===5?0xc9a227:0x2a6fdb; if (removeBlock(b.x,b.y,b.z)){ mined++; minedEl.textContent = mined; spawnParticles(b.x+0.5,b.y+0.5,b.z+0.5, color); playSound(220 + Math.random()*100); const invKey = blockToInv[b.id]; if (invKey) addToInventory(invKey, 1); tryDropUpgrade(b.id); worldDelta[key(b.x,b.y,b.z)] = 0; if (online && ws && ws.readyState === 1) ws.send(JSON.stringify({ type:'block', x:b.x, y:b.y, z:b.z, id:0 })); } }
-function startBreak(target){ if (!target) return; const k = key(target.block.x, target.block.y, target.block.z); if (breaking.key !== k) breaking = { key:k, progress:0, target }; }
-function updateBreaking(dt){ if (!breaking.target){ breakBar.classList.remove('visible'); return; } let speed = upgrades.miningSpeed; const slotKey = hotbarKeys[selectedSlot]; if (slotKey === 'wood_pick') speed *= 2; if (slotKey === 'stone_pick') speed *= 3; if (slotKey === 'iron_pick') speed *= 4; if (cheatState.admin_abuse) speed *= 5; breaking.progress += dt * speed; breakBar.classList.add('visible'); breakFill.style.width = Math.min(100, breaking.progress*100) + '%'; if (breaking.progress >= 1){ breakBlockInstant(breaking.target); breaking = { key:null, progress:0, target:null }; breakBar.classList.remove('visible'); } }
-function tryDropUpgrade(blockId){ const chance = blockId===5 ? 0.25 : 0.05; if (Math.random() < chance){ const types = ['miningSpeed','luck','jump']; const t = types[Math.floor(Math.random()*types.length)]; upgrades[t] += 0.2; renderUpgrades(); logFun(`⬆ Апгрейд: ${t} +0.2 (теперь ×${upgrades[t].toFixed(1)})`); } }
-function placeBlock(target){ if (!target) return; const b = target.block, n = target.normal; const nx = b.x + Math.round(n.x), ny = b.y + Math.round(n.y), nz = b.z + Math.round(n.z); const invKey = hotbarKeys[selectedSlot]; if (invKey.includes('_pick')){ logFun("⛏ Киркой нельзя ставить"); return; } if ((inventory[invKey]||0) <= 0){ logFun("⛔ Нет блоков"); return; } if (blockIntersectsPlayer(nx,ny,nz)){ logFun("⛔ Нельзя ставить блок в себя"); return; } const existing = blocks.get(key(nx,ny,nz)); if (existing) removeBlock(nx,ny,nz); const id = {earth:1,stone:2,wood:3,ore:5}[invKey]; inventory[invKey]--; renderInventory(); renderHotbar(); addBlock(nx,ny,nz, id); placed++; placedEl.textContent = placed; worldDelta[key(nx,ny,nz)] = id; playSound(330, 0.05, 'sine'); if (online && ws && ws.readyState === 1) ws.send(JSON.stringify({ type:'block', x:nx, y:ny, z:nz, id })); }
-
-const dropGeo = new THREE.BoxGeometry(0.3,0.3,0.3);
-function dropItem(){ const slotKey = hotbarKeys[selectedSlot]; if (slotKey.includes('_pick')){ logFun("⛏ Кирку выбросить нельзя"); return; } if ((inventory[slotKey]||0) <= 0){ logFun("⛔ Нечего выбрасывать"); return; } inventory[slotKey]--; renderInventory(); renderHotbar(); const dir = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw)); const m = new THREE.Mesh(dropGeo, new THREE.MeshLambertMaterial({ color: {earth:0x6b4a2b,stone:0x7a7a7a,wood:0x8b5a2b,ore:0xc9a227}[slotKey]||0x888 })); m.position.copy(player.pos).addScaledVector(dir, 1.2); m.position.y -= 1.0; scene.add(m); droppedItems.push({ mesh:m, vel:dir.clone().multiplyScalar(5).add(new THREE.Vector3(0,3,0)), type:slotKey, life:30 }); playSound(400, 0.05, 'triangle'); }
-function updateDroppedItems(dt){ for (let i=droppedItems.length-1;i>=0;i--){ const d = droppedItems[i]; d.life -= dt; d.vel.y -= 15*dt; d.mesh.position.addScaledVector(d.vel, dt); d.mesh.rotation.x += dt*3; d.mesh.rotation.y += dt*2; if (d.mesh.position.distanceTo(player.pos) < 1.5){ addToInventory(d.type, 1); scene.remove(d.mesh); droppedItems.splice(i,1); playSound(660, 0.08, 'sine'); continue; } if (d.life <= 0){ scene.remove(d.mesh); droppedItems.splice(i,1); } } }
-
-function collide(pos){ const r = 0.3; const x0=Math.floor(pos.x-r), x1=Math.floor(pos.x+r), y0=Math.floor(pos.y-1.8), y1=Math.floor(pos.y), z0=Math.floor(pos.z-r), z1=Math.floor(pos.z+r); for (let x=x0;x<=x1;x++) for (let y=y0;y<=y1;y++) for (let z=z0;z<=z1;z++){ const b = blocks.get(key(x,y,z)); if (b && b.id !== 7) return true; } return false; }
-function isInWater(pos){ const b = blocks.get(key(Math.floor(pos.x), Math.floor(pos.y-0.5), Math.floor(pos.z))); return b && b.id === 7; }
-function updatePlayer(dt){ let guard = 0; while (collide(player.pos) && guard++ < 64) player.pos.y += 0.1; const inWater = isInWater(player.pos); const speedBase = cheatState.admin_abuse ? 9 : 4.5; let speed = cheatState.speedhack ? speedBase * cheatState.speed : speedBase; if (inWater) speed *= 0.6; const forward = new THREE.Vector3(-Math.sin(player.yaw),0,-Math.cos(player.yaw)); const right = new THREE.Vector3(Math.cos(player.yaw),0,-Math.sin(player.yaw)); const move = new THREE.Vector3(); if (keys['KeyW']) move.add(forward); if (keys['KeyS']) move.sub(forward); if (keys['KeyD']) move.add(right); if (keys['KeyA']) move.sub(right); if (joyVec.x || joyVec.y){ move.addScaledVector(forward, -joyVec.y); move.addScaledVector(right, joyVec.x); } const moving = move.lengthSq() > 0; if (moving) move.normalize().multiplyScalar(speed*dt); const ox = player.pos.x, oz = player.pos.z; player.pos.x += move.x; if (collide(player.pos)) player.pos.x = ox; player.pos.z += move.z; if (collide(player.pos)) player.pos.z = oz; if (inWater){ player.vel.y -= 6*dt; if (keys['Space']) player.vel.y = 3; player.vel.y = Math.max(-3, player.vel.y); } else { player.vel.y -= 20*dt; if (keys['Space'] && player.onGround){ player.vel.y = 8 * upgrades.jump; player.onGround = false; } } const oy = player.pos.y; player.pos.y += player.vel.y*dt; let landed = false; if (collide(player.pos)){ if (player.vel.y<0){ player.onGround = true; landed = true; } player.pos.y = oy; player.vel.y = 0; } else player.onGround = false; if (landed && !inWater && player.vel.y < -10){ const dmg = Math.floor((-player.vel.y-10)/2); if (dmg > 0){ player.hp = Math.max(0, player.hp - dmg); renderHearts(); logFun(`💔 Урон: ${dmg}`); if (player.hp <= 0){ player.hp = player.maxHp; player.pos.set(8, 12, 8); renderHearts(); logFun("💀 Респавн"); } } } if (moving && player.onGround) bobTime += dt*8; const bob = Math.sin(bobTime)*0.03; camera.position.copy(player.pos); camera.position.y += bob; camera.rotation.order = 'YXZ'; camera.rotation.y = player.yaw; camera.rotation.x = player.pitch; ensureChunksAround(player.pos.x, player.pos.z, 2); if (online && ws && ws.readyState === 1) ws.send(JSON.stringify({ type:'move', x:player.pos.x, y:player.pos.y, z:player.pos.z, yaw:player.yaw, pitch:player.pitch })); }
-function updateDayNight(dt){ dayTime += dt * 0.02; const angle = dayTime * Math.PI * 2; const sunY = Math.sin(angle)*60; sun.position.set(Math.cos(angle)*40, Math.max(5, sunY+30), 20); const dayFactor = Math.max(0, Math.sin(angle)); ambient.intensity = 0.25 + dayFactor*0.5; sun.intensity = 0.3 + dayFactor*0.9; const sky = new THREE.Color().setHSL(0.55, 0.6, 0.15 + dayFactor*0.45); scene.background = sky; scene.fog.color = sky; }
-
-function connectOnline(){ try { ws = new WebSocket(WS_URL); ws.onopen = () => { online = true; document.getElementById('onlineInfo').textContent = '● Онлайн подключён'; ws.send(JSON.stringify({ type:'join', world: currentWorldId || 'global', name: playerName })); }; ws.onclose = () => { online = false; document.getElementById('onlineInfo').textContent = '○ Оффлайн'; }; ws.onerror = () => { online = false; document.getElementById('onlineInfo').textContent = '○ Ошибка онлайна'; }; ws.onmessage = (ev) => { try { const m = JSON.parse(ev.data); if (m.type === 'world_data'){ worldSeed = m.world.seed || worldSeed; worldDelta = m.world.delta || {}; } else if (m.type === 'player_join'){ addOtherPlayer(m.id, m.name); } else if (m.type === 'player_move'){ moveOtherPlayer(m.id, m.x, m.y, m.z, m.yaw, m.pitch); } else if (m.type === 'player_leave'){ removeOtherPlayer(m.id); } else if (m.type === 'block_set'){ if (m.id === 0) removeBlock(m.x,m.y,m.z); else addBlock(m.x,m.y,m.z,m.id); } } catch(e){} }; } catch(e){ console.warn('Online failed', e); } }
-function addOtherPlayer(id, name){ if (otherPlayers[id]) return; const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.6,1.8,0.6), new THREE.MeshLambertMaterial({ color: 0xff6600 })); scene.add(mesh); otherPlayers[id] = { mesh, name }; }
-function moveOtherPlayer(id, x, y, z, yaw, pitch){ if (!otherPlayers[id]) addOtherPlayer(id, 'Игрок'); const p = otherPlayers[id].mesh; p.position.set(x, y, z); p.rotation.y = yaw || 0; }
-function removeOtherPlayer(id){ if (otherPlayers[id]){ scene.remove(otherPlayers[id].mesh); delete otherPlayers[id]; } }
-
-function applyCheats(dt){ if (cheatState.triggerbot){ const t = getTargetBlock(cheatState.admin_abuse ? 50 : 6); setHighlight(t); if (t) breakBlockInstant(t); } else setHighlight(null); if (cheatState.autoclicker){ const interval = cheatState.speedhack ? (0.12 / cheatState.speed) : 0.12; applyCheats._acc = (applyCheats._acc || 0) + dt; if (applyCheats._acc >= interval){ applyCheats._acc = 0; const t = getTargetBlock(cheatState.admin_abuse ? 50 : 6); if (t) breakBlockInstant(t); } } else applyCheats._acc = 0; if (cheatState.x2_search){ applyCheats._s = (applyCheats._s||0)+dt; if (applyCheats._s >= 1){ applyCheats._s = 0; logFun("🔍 x2 искать браузер: найдено " + (Math.floor(Math.random()*5)+1) + " браузер(ов)"); } } else applyCheats._s = 0; if (cheatState.x100m_luck){ applyCheats._l = (applyCheats._l||0)+dt; if (applyCheats._l >= 1.5){ applyCheats._l = 0; const luck = Math.floor(Math.random()*100); logFun("🍀 x100m удачи Яндекс: " + luck + "% удачи. " + (luck>50?"Повезло!":"Не повезло...")); } } else applyCheats._l = 0; }
-
-let fpsAcc = 0, fpsFrames = 0;
-function updateFps(dt){ fpsAcc += dt; fpsFrames++; if (fpsAcc >= 0.5){ fpsEl.textContent = 'FPS: ' + Math.round(fpsFrames/fpsAcc); fpsAcc = 0; fpsFrames = 0; } }
-
-function bindInputs(){ const canvas = renderer.domElement; document.addEventListener('keydown', e => { if (e.code === 'Space') e.preventDefault(); keys[e.code] = true; if (e.code === 'KeyE') toggleInv(); if (e.code === 'KeyC') toggleCraft(); if (e.code === 'KeyF') toggleMod(); if (e.code === 'KeyQ') dropItem(); }); document.addEventListener('keyup', e => keys[e.code] = false); canvas.addEventListener('click', () => { if (!isTouch) canvas.requestPointerLock(); }); document.addEventListener('mousemove', e => { if (document.pointerLockElement === canvas){ player.yaw -= e.movementX*0.0025; player.pitch -= e.movementY*0.0025; player.pitch = Math.max(-Math.PI/2+0.01, Math.min(Math.PI/2-0.01, player.pitch)); } }); canvas.addEventListener('mousedown', e => { if (isTouch || document.pointerLockElement !== canvas) return; const t = getTargetBlock(6); if (e.button === 0) startBreak(t); else if (e.button === 2) placeBlock(t); }); canvas.addEventListener('mouseup', e => { if (e.button === 0){ breaking = { key:null, progress:0, target:null }; breakBar.classList.remove('visible'); } }); canvas.addEventListener('contextmenu', e => e.preventDefault());
-
-  if (isTouch){ document.getElementById('joystick').style.display = 'block'; document.getElementById('mobileButtons').style.display = 'flex'; let touchLook = null; canvas.addEventListener('touchstart', e => { if (e.touches.length === 1 && e.target === canvas) touchLook = { x:e.touches[0].clientX, y:e.touches[0].clientY }; }, { passive:true }); canvas.addEventListener('touchmove', e => { if (touchLook && e.touches.length === 1){ const dx = e.touches[0].clientX - touchLook.x, dy = e.touches[0].clientY - touchLook.y; player.yaw -= dx*0.005; player.pitch -= dy*0.005; player.pitch = Math.max(-Math.PI/2+0.01, Math.min(Math.PI/2-0.01, player.pitch)); touchLook = { x:e.touches[0].clientX, y:e.touches[0].clientY }; } }, { passive:true }); canvas.addEventListener('touchend', () => { touchLook = null; });
-
-    const joy = document.getElementById('joystick'), knob = document.getElementById('joystickKnob');
-    function joyStart(e){ const r = joy.getBoundingClientRect(), cx = r.left + r.width/2, cy = r.top + r.height/2, t = e.touches?e.touches[0]:e; const dx = t.clientX-cx, dy = t.clientY-cy, len = Math.min(40, Math.hypot(dx,dy)), ang = Math.atan2(dy,dx); knob.style.left = (40+Math.cos(ang)*len)+'px'; knob.style.top = (40+Math.sin(ang)*len)+'px'; joyVec.x = Math.cos(ang)*(len/40); joyVec.y = Math.sin(ang)*(len/40); }
-    function joyEnd(){ joyVec.x = 0; joyVec.y = 0; knob.style.left = '40px'; knob.style.top = '40px'; }
-    joy.addEventListener('touchstart', joyStart, { passive:true }); joy.addEventListener('touchmove', joyStart, { passive:true }); joy.addEventListener('touchend', joyEnd);
-
-    document.getElementById('mBreak').addEventListener('touchstart', e => { e.preventDefault(); const t = getTargetBlock(6); if (t) startBreak(t); });
-    document.getElementById('mBreak').addEventListener('touchend', () => { breaking = { key:null, progress:0, target:null }; breakBar.classList.remove('visible'); });
-    document.getElementById('mPlace').addEventListener('touchstart', e => { e.preventDefault(); const t = getTargetBlock(6); if (t) placeBlock(t); });
-    document.getElementById('mJump').addEventListener('touchstart', e => { e.preventDefault(); keys['Space'] = true; });
-    document.getElementById('mJump').addEventListener('touchend', e => { e.preventDefault(); keys['Space'] = false; });
-    document.getElementById('mDrop').addEventListener('touchstart', e => { e.preventDefault(); dropItem(); });
-    document.getElementById('mInv').addEventListener('touchstart', e => { e.preventDefault(); toggleInv(); });
-    document.getElementById('mCraft').addEventListener('touchstart', e => { e.preventDefault(); toggleCraft(); });
-  }
-}
-
-function saveCurrentWorld(){ if (!currentWorldId) return; const worlds = loadWorlds(); if (!worlds[currentWorldId]) return; worlds[currentWorldId].delta = worldDelta; worlds[currentWorldId].savedAt = Date.now(); worlds[currentWorldId].player = { x:player.pos.x, y:player.pos.y, z:player.pos.z, yaw:player.yaw, pitch:player.pitch }; saveWorlds(worlds); }
-
-function initGame(){ initThree(); generatedChunks = new Set(); renderInventory(); renderCraftList(); renderHotbar(); renderHearts(); renderUpgrades(); bindMods(); bindInputs(); ensureChunksAround(player.pos.x, player.pos.z, 2); if (WS_URL) connectOnline(); else document.getElementById('onlineInfo').textContent = '○ Оффлайн'; if (currentWorldId){ const w = loadWorlds()[currentWorldId]; if (w && w.player){ player.pos.set(w.player.x, w.player.y, w.player.z); player.yaw = w.player.yaw || 0; player.pitch = w.player.pitch || 0; } } setInterval(saveCurrentWorld, 5000); requestAnimationFrame(loop); }
-
-let last = performance.now();
-function loop(now){ const dt = Math.min(0.05, (now - last)/1000); last = now; updatePlayer(dt); updateBreaking(dt); updateDayNight(dt); updateParticles(dt); updateDroppedItems(dt); applyCheats(dt); updateFps(dt); renderer.render(scene, camera); requestAnimationFrame(loop); }
-window.addEventListener('resize', () => { if (camera){ camera.aspect = window.innerWidth/window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight); } });
+$('callBtn').onclick = () => {
+  if (!currentChat) return;
+  $('callText').textContent = 'Звонок ' + currentChat + '... (демо)';
+  $('callScreen').style.display = 'flex';
+};
+$('endCall').onclick = () => { $('callScreen').style.display = 'none'; };
 </script>
 </body>
 </html>
