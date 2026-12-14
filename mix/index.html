@@ -16,8 +16,9 @@
   #auth .err { color:#ff5555; font-size:13px; margin-top:8px; }
   #app { display:none; height:100%; }
   #sidebar { position:fixed; left:0; top:0; bottom:0; width:280px; background:#151821; border-right:1px solid #222; display:flex; flex-direction:column; }
-  #me { padding:12px; border-bottom:1px solid #222; font-size:13px; }
+  #me { padding:12px; border-bottom:1px solid #222; font-size:13px; display:flex; justify-content:space-between; align-items:center; }
   #me b { color:#4f9cff; }
+  #logoutBtn { background:#a00; color:#fff; border:none; border-radius:6px; padding:4px 8px; font-size:11px; cursor:pointer; }
   #search { margin:8px; padding:8px; border-radius:8px; border:1px solid #333; background:#1a1d24; color:#eee; font-size:13px; }
   #users { flex:1; overflow-y:auto; }
   .user { padding:10px 12px; border-bottom:1px solid #222; cursor:pointer; font-size:14px; }
@@ -39,6 +40,7 @@
   #videoCall { position:fixed; inset:0; background:#000; display:none; z-index:20; flex-direction:column; align-items:center; justify-content:center; }
   #videoCall video { width:90%; max-height:70%; background:#111; margin:6px; border-radius:10px; }
   #videoCall button { margin:8px; padding:10px 20px; border-radius:8px; border:none; background:#e74c3c; color:#fff; font-size:14px; cursor:pointer; }
+  #toast { position:fixed; top:16px; right:16px; background:#4f9cff; color:#fff; padding:10px 14px; border-radius:8px; font-size:13px; display:none; z-index:99; }
   @media (max-width: 700px) {
     #sidebar { width:100%; position:static; height:40%; }
     #chat { left:0; top:40%; }
@@ -58,8 +60,11 @@
 
 <div id="app">
   <div id="sidebar">
-    <div id="me">Вы: <b id="myNick"></b> <span id="myNumber"></span></div>
-    <input id="search" placeholder="Поиск по нику...">
+    <div id="me">
+      <span>Вы: <b id="myNick"></b> <span id="myNumber"></span></span>
+      <button id="logoutBtn">Выйти</button>
+    </div>
+    <input id="search" placeholder="Поиск по нику или номеру...">
     <div id="users"></div>
     <div id="adminPanel">
       <div>Админ-панель</div>
@@ -92,12 +97,15 @@
   <button id="endCall">Завершить</button>
 </div>
 
+<div id="toast"></div>
+
 <script>
 if (window.vkBridge) vkBridge.send('VKWebAppInit').catch(()=>{});
 
 const SERVER = "https://mygame-production-45d467bb.up.railway.app";
 const API = SERVER;
 const WS_URL = SERVER.replace(/^http/, "ws") + "/ws";
+const SESSION_KEY = 'mix_session_v1';
 
 let ws, myNick = null, myNumber = null, isAdmin = false;
 let currentChat = null, allUsers = [];
@@ -106,15 +114,46 @@ let pc = null, localStream = null;
 const $ = id => document.getElementById(id);
 const api = async (path, body={}) => (await fetch(API + path, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) })).json();
 
+function showToast(text){
+  const t = $('toast'); t.textContent = text; t.style.display = 'block';
+  clearTimeout(showToast._t); showToast._t = setTimeout(() => t.style.display = 'none', 2500);
+}
+
+function saveSession(){
+  localStorage.setItem(SESSION_KEY, JSON.stringify({ nick:myNick, number:myNumber, isAdmin }));
+}
+function clearSession(){
+  localStorage.removeItem(SESSION_KEY);
+}
+
+// Автовход при перезагрузке
+(function autoLogin(){
+  try {
+    const s = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
+    if (s && s.nick){ myNick = s.nick; myNumber = s.number; isAdmin = s.isAdmin; enterApp(); }
+  } catch(e){}
+})();
+
 $('btnRegister').onclick = async () => {
   const res = await api('/register', { nick:$('nick').value, password:$('password').value });
   if (!res.ok){ $('authErr').textContent = res.error; return; }
-  myNick = $('nick').value; myNumber = res.number; isAdmin = res.is_admin; enterApp();
+  myNick = $('nick').value; myNumber = res.number; isAdmin = res.is_admin;
+  saveSession(); enterApp();
 };
 $('btnLogin').onclick = async () => {
   const res = await api('/login', { nick:$('nick').value, password:$('password').value });
   if (!res.ok){ $('authErr').textContent = res.error; return; }
-  myNick = $('nick').value; myNumber = res.number; isAdmin = res.is_admin; enterApp();
+  myNick = $('nick').value; myNumber = res.number; isAdmin = res.is_admin;
+  saveSession(); enterApp();
+};
+
+$('logoutBtn').onclick = () => {
+  clearSession();
+  if (ws) try { ws.close(); } catch(e){}
+  myNick = null; myNumber = null; isAdmin = false; currentChat = null;
+  $('app').style.display = 'none';
+  $('auth').style.display = 'flex';
+  $('authErr').textContent = '';
 };
 
 function enterApp(){
@@ -131,22 +170,25 @@ function connectWS(){
     const m = JSON.parse(ev.data);
     if (m.type === 'message'){
       if (currentChat && (m.from === currentChat || m.to === currentChat)) addMsg(m.from, m.text, m.from === myNick);
+      if (m.to === myNick && m.from !== myNick) showToast('Новое сообщение от ' + m.from);
     } else if (m.type === 'history'){
       $('messages').innerHTML=''; m.messages.forEach(x => addMsg(x.from, x.text, x.from === myNick));
     } else if (m.type === 'call') incomingCall(m);
     else if (m.type === 'answer') { if (pc) pc.setRemoteDescription(new RTCSessionDescription(m.sdp)); }
     else if (m.type === 'ice') { if (pc) pc.addIceCandidate(new RTCIceCandidate(m.candidate)); }
     else if (m.type === 'hangup') endCallUI();
+    else if (m.type === 'error') showToast(m.text);
   };
+  ws.onclose = () => { setTimeout(() => { if (myNick) connectWS(); }, 3000); };
 }
 
 async function loadUsers(){
   const r = await fetch(API + '/users'); allUsers = await r.json(); renderUsers();
 }
 function renderUsers(){
-  const q = $('search').value.toLowerCase();
+  const q = $('search').value.toLowerCase().trim();
   const box = $('users'); box.innerHTML='';
-  allUsers.filter(u => u.nick !== myNick && u.nick.toLowerCase().includes(q)).forEach(u => {
+  allUsers.filter(u => u.nick !== myNick && (u.nick.toLowerCase().includes(q) || (u.number||'').toLowerCase().includes(q))).forEach(u => {
     const d = document.createElement('div'); d.className='user';
     d.innerHTML = `<b>${u.nick}</b><div class="num">${u.number}${u.blocked?' • заблокирован':''}</div>`;
     d.onclick = () => openChat(u.nick); box.appendChild(d);
@@ -157,6 +199,7 @@ $('search').oninput = renderUsers;
 function openChat(nick){ currentChat = nick; $('chatWith').textContent = 'Чат с ' + nick; $('messages').innerHTML=''; ws.send(JSON.stringify({ type:'history', a:myNick, b:nick })); }
 function addMsg(from, text, me){ const d = document.createElement('div'); d.className = 'msg ' + (me?'me':'other'); d.textContent = (me?'':from+': ')+text; $('messages').appendChild(d); $('messages').scrollTop = $('messages').scrollHeight; }
 $('sendBtn').onclick = () => { const t = $('msgInput').value.trim(); if (!t || !currentChat) return; ws.send(JSON.stringify({ type:'message', to:currentChat, text:t })); $('msgInput').value=''; };
+$('msgInput').addEventListener('keydown', e => { if (e.key === 'Enter') $('sendBtn').click(); });
 
 $('adminBlock').onclick = async () => { await api('/admin/block', { nick:$('adminTarget').value }); alert('Заблокирован'); loadUsers(); };
 $('adminUnblock').onclick = async () => { await api('/admin/unblock', { nick:$('adminTarget').value }); alert('Разблокирован'); loadUsers(); };
