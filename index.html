@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Minecraft 3D — SWILL Demo</title>
+<script src="https://unpkg.com/@vkontakte/vk-bridge/dist/browser.min.js"></script>
 <style>
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   body { margin:0; overflow:hidden; background:#87ceeb; font-family:monospace; touch-action:none; }
@@ -196,7 +197,16 @@
 
 <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
 <script>
-// ================= Локальный режим (без сервера) =================
+// ================= VK Bridge =================
+if (window.vkBridge) {
+  vkBridge.send('VKWebAppInit').then(() => {
+    console.log('VK Bridge инициализирован');
+  }).catch((err) => {
+    console.error('Ошибка VK Bridge:', err);
+  });
+}
+
+// ================= Локальный режим =================
 const statusEl = document.getElementById('status');
 const speedValEl = document.getElementById('speedVal');
 const panelEl = document.getElementById('panel');
