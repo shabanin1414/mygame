@@ -55,7 +55,7 @@
 </head>
 <body>
 
-<div id="version">MIX v1.4</div>
+<div id="version">MIX v1.5</div>
 
 <div id="auth">
   <h1>MIX</h1>
@@ -120,7 +120,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const SERVER = "https://mygame-production-45d467bb.up.railway.app";
   const API = SERVER;
   const WS_URL = SERVER.replace(/^http/, "ws") + "/ws";
-  const SESSION_KEY = 'mix_session_v4';
+  const SESSION_KEY = 'mix_session_v5';
 
   let ws = null, myNick = null, myNumber = null, myToken = null, isAdmin = false;
   let currentChat = null, allUsers = [], unread = {}, searchTab = 'users';
@@ -134,6 +134,11 @@ document.addEventListener('DOMContentLoaded', () => {
   function saveSession(){ localStorage.setItem(SESSION_KEY, JSON.stringify({ nick:myNick, number:myNumber, token:myToken, isAdmin })); }
   function clearSession(){ localStorage.removeItem(SESSION_KEY); }
 
+  function resetUI(){
+    currentChat = null; allUsers = []; unread = {};
+    $('messages').innerHTML = ''; $('chatWith').textContent = 'Выберите чат'; $('users').innerHTML = '';
+  }
+
   async function autoLogin(){
     try {
       const s = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
@@ -146,23 +151,25 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   $('btnRegister').onclick = async () => {
-    const res = await api('/register', { nick:$('nick').value, password:$('password').value });
+    clearSession();
+    const res = await api('/register', { nick:$('nick').value.trim(), password:$('password').value });
     if (!res.ok){ $('authErr').textContent = res.error; return; }
-    myNick = $('nick').value; myNumber = res.number; isAdmin = res.is_admin; myToken = res.token;
-    saveSession(); enterApp();
+    myNick = $('nick').value.trim(); myNumber = res.number; isAdmin = res.is_admin; myToken = res.token;
+    saveSession(); resetUI(); enterApp();
   };
   $('btnLogin').onclick = async () => {
-    const res = await api('/login', { nick:$('nick').value, password:$('password').value });
+    clearSession();
+    const res = await api('/login', { nick:$('nick').value.trim(), password:$('password').value });
     if (!res.ok){ $('authErr').textContent = res.error; return; }
-    myNick = $('nick').value; myNumber = res.number; isAdmin = res.is_admin; myToken = res.token;
-    saveSession(); enterApp();
+    myNick = $('nick').value.trim(); myNumber = res.number; isAdmin = res.is_admin; myToken = res.token;
+    saveSession(); resetUI(); enterApp();
   };
-  $('logoutBtn').onclick = () => { clearSession(); if (ws) try { ws.close(); } catch(e){} myNick=null; myNumber=null; myToken=null; isAdmin=false; currentChat=null; $('app').style.display='none'; $('auth').style.display='flex'; $('authErr').textContent=''; };
+  $('logoutBtn').onclick = () => { clearSession(); if (ws) try { ws.close(); } catch(e){} myNick=null; myNumber=null; myToken=null; isAdmin=false; resetUI(); $('app').style.display='none'; $('auth').style.display='flex'; $('authErr').textContent=''; };
 
   function enterApp(){
     $('auth').style.display='none'; $('app').style.display='block';
     $('myNick').textContent = myNick; $('myNumber').textContent = myNumber;
-    if (isAdmin) $('adminPanel').style.display='block';
+    $('adminPanel').style.display = isAdmin ? 'block' : 'none';
     connectWS(); loadUsers();
   }
 
