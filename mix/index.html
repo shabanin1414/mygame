@@ -8,6 +8,7 @@
 <style>
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   html,body { margin:0; height:100%; background:#0f1115; color:#eee; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+  #version { position:fixed; top:6px; left:50%; transform:translateX(-50%); z-index:100; background:rgba(0,0,0,0.6); color:#4f9cff; font-size:11px; padding:3px 10px; border-radius:10px; }
   #auth { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; flex-direction:column; background:#0f1115; z-index:10; }
   #auth h1 { color:#4f9cff; margin:0 0 16px; }
   #auth input { display:block; width:260px; margin:6px 0; padding:10px; border-radius:8px; border:1px solid #333; background:#1a1d24; color:#eee; font-size:14px; }
@@ -15,17 +16,21 @@
   #auth button.secondary { background:#333; }
   #auth .err { color:#ff5555; font-size:13px; margin-top:8px; }
   #app { display:none; height:100%; }
-  #sidebar { position:fixed; left:0; top:0; bottom:0; width:280px; background:#151821; border-right:1px solid #222; display:flex; flex-direction:column; }
+  #sidebar { position:fixed; left:0; top:0; bottom:0; width:300px; background:#151821; border-right:1px solid #222; display:flex; flex-direction:column; }
   #me { padding:12px; border-bottom:1px solid #222; font-size:13px; display:flex; justify-content:space-between; align-items:center; }
   #me b { color:#4f9cff; }
   #logoutBtn { background:#a00; color:#fff; border:none; border-radius:6px; padding:4px 8px; font-size:11px; cursor:pointer; }
-  #search { margin:8px; padding:8px; border-radius:8px; border:1px solid #333; background:#1a1d24; color:#eee; font-size:13px; }
-  #searchResults { display:none; margin:0 8px 8px; font-size:12px; color:#aaa; }
+  #searchWrap { margin:8px; }
+  #search { width:100%; padding:8px; border-radius:8px; border:1px solid #333; background:#1a1d24; color:#eee; font-size:13px; }
+  #searchTabs { display:flex; gap:6px; margin-top:6px; }
+  .tab { flex:1; text-align:center; padding:4px; font-size:11px; border-radius:6px; background:#232733; cursor:pointer; color:#aaa; }
+  .tab.active { background:#4f9cff; color:#fff; }
   #users { flex:1; overflow-y:auto; }
-  .user { padding:10px 12px; border-bottom:1px solid #222; cursor:pointer; font-size:14px; }
+  .user { padding:10px 12px; border-bottom:1px solid #222; cursor:pointer; font-size:14px; display:flex; justify-content:space-between; align-items:center; }
   .user:hover { background:#1e2230; }
   .user .num { font-size:11px; color:#888; }
-  #chat { position:fixed; left:280px; right:0; top:0; bottom:0; display:flex; flex-direction:column; }
+  .user .badge { background:#e74c3c; color:#fff; border-radius:10px; padding:1px 6px; font-size:10px; }
+  #chat { position:fixed; left:300px; right:0; top:0; bottom:0; display:flex; flex-direction:column; }
   #chatHeader { padding:12px; border-bottom:1px solid #222; font-size:14px; display:flex; justify-content:space-between; align-items:center; }
   #messages { flex:1; overflow-y:auto; padding:12px; }
   .msg { margin:6px 0; padding:8px 12px; border-radius:10px; max-width:70%; word-wrap:break-word; font-size:14px; }
@@ -50,6 +55,8 @@
 </head>
 <body>
 
+<div id="version">MIX v1.3</div>
+
 <div id="auth">
   <h1>MIX</h1>
   <input id="nick" placeholder="Ник">
@@ -65,8 +72,13 @@
       <span>Вы: <b id="myNick"></b> <span id="myNumber"></span></span>
       <button id="logoutBtn">Выйти</button>
     </div>
-    <input id="search" placeholder="Поиск: ник, номер, текст...">
-    <div id="searchResults"></div>
+    <div id="searchWrap">
+      <input id="search" placeholder="Поиск: люди, сообщения...">
+      <div id="searchTabs">
+        <div class="tab active" data-tab="users">Люди</div>
+        <div class="tab" data-tab="messages">Сообщения</div>
+      </div>
+    </div>
     <div id="users"></div>
     <div id="adminPanel">
       <div>Админ-панель</div>
@@ -108,19 +120,17 @@ document.addEventListener('DOMContentLoaded', () => {
   const SERVER = "https://mygame-production-45d467bb.up.railway.app";
   const API = SERVER;
   const WS_URL = SERVER.replace(/^http/, "ws") + "/ws";
-  const SESSION_KEY = 'mix_session_v2';
+  const SESSION_KEY = 'mix_session_v3';
 
   let ws = null, myNick = null, myNumber = null, myToken = null, isAdmin = false;
-  let currentChat = null, allUsers = [];
+  let currentChat = null, allUsers = [], unread = {}, searchTab = 'users';
   let pc = null, localStream = null;
 
   const $ = id => document.getElementById(id);
   const api = async (path, body={}) => (await fetch(API + path, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) })).json();
 
-  function showToast(text){
-    const t = $('toast'); t.textContent = text; t.style.display = 'block';
-    clearTimeout(showToast._t); showToast._t = setTimeout(() => t.style.display = 'none', 2500);
-  }
+  function showToast(text){ const t = $('toast'); t.textContent = text; t.style.display = 'block'; clearTimeout(showToast._t); showToast._t = setTimeout(() => t.style.display = 'none', 2500); }
+  function beep(){ try { const ac = new (window.AudioContext || window.webkitAudioContext)(); const o = ac.createOscillator(); const g = ac.createGain(); o.frequency.value = 880; g.gain.value = 0.05; o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.12); } catch(e){} }
   function saveSession(){ localStorage.setItem(SESSION_KEY, JSON.stringify({ nick:myNick, number:myNumber, token:myToken, isAdmin })); }
   function clearSession(){ localStorage.removeItem(SESSION_KEY); }
 
@@ -147,13 +157,7 @@ document.addEventListener('DOMContentLoaded', () => {
     myNick = $('nick').value; myNumber = res.number; isAdmin = res.is_admin; myToken = res.token;
     saveSession(); enterApp();
   };
-
-  $('logoutBtn').onclick = () => {
-    clearSession();
-    if (ws) try { ws.close(); } catch(e){}
-    myNick = null; myNumber = null; myToken = null; isAdmin = false; currentChat = null;
-    $('app').style.display = 'none'; $('auth').style.display = 'flex'; $('authErr').textContent = '';
-  };
+  $('logoutBtn').onclick = () => { clearSession(); if (ws) try { ws.close(); } catch(e){} myNick=null; myNumber=null; myToken=null; isAdmin=false; currentChat=null; $('app').style.display='none'; $('auth').style.display='flex'; $('authErr').textContent=''; };
 
   function enterApp(){
     $('auth').style.display='none'; $('app').style.display='block';
@@ -169,7 +173,10 @@ document.addEventListener('DOMContentLoaded', () => {
       const m = JSON.parse(ev.data);
       if (m.type === 'message'){
         if (currentChat && (m.from === currentChat || m.to === currentChat)) addMsg(m.from, m.text, m.from === myNick);
-        if (m.to === myNick && m.from !== myNick) showToast('Новое сообщение от ' + m.from);
+        if (m.to === myNick && m.from !== myNick && m.from !== currentChat){
+          unread[m.from] = (unread[m.from] || 0) + 1;
+          renderUsers(); showToast('Новое сообщение от ' + m.from); beep();
+        }
       } else if (m.type === 'history'){
         $('messages').innerHTML=''; m.messages.forEach(x => addMsg(x.from, x.text, x.from === myNick));
       } else if (m.type === 'call') incomingCall(m);
@@ -181,51 +188,38 @@ document.addEventListener('DOMContentLoaded', () => {
     ws.onclose = () => { if (myNick) setTimeout(connectWS, 3000); };
   }
 
-  async function loadUsers(){
-    try { const r = await fetch(API + '/users'); allUsers = await r.json(); renderUsers(); } catch(e){}
-  }
+  async function loadUsers(){ try { const r = await fetch(API + '/users'); allUsers = await r.json(); renderUsers(); } catch(e){} }
+
   function renderUsers(){
     const q = $('search').value.toLowerCase().trim();
     const box = $('users'); box.innerHTML='';
-    allUsers.filter(u => u.nick !== myNick && (u.nick.toLowerCase().includes(q) || (u.number||'').toLowerCase().includes(q))).forEach(u => {
-      const d = document.createElement('div'); d.className='user';
-      d.innerHTML = `<b>${u.nick}</b><div class="num">${u.number}${u.blocked?' • заблокирован':''}</div>`;
-      d.onclick = () => openChat(u.nick); box.appendChild(d);
-    });
+    if (searchTab === 'users'){
+      allUsers.filter(u => u.nick !== myNick && (u.nick.toLowerCase().includes(q) || (u.number||'').toLowerCase().includes(q))).forEach(u => {
+        const d = document.createElement('div'); d.className='user';
+        d.innerHTML = `<div><b>${u.nick}</b><div class="num">${u.number}${u.blocked?' • заблокирован':''}</div></div>` + (unread[u.nick] ? `<span class="badge">${unread[u.nick]}</span>` : '');
+        d.onclick = () => openChat(u.nick); box.appendChild(d);
+      });
+    } else {
+      if (!q){ box.innerHTML = '<div style="color:#888;padding:10px;font-size:12px">Введите текст для поиска сообщений</div>'; return; }
+      fetch(API + '/search?q=' + encodeURIComponent(q)).then(r => r.json()).then(r => {
+        box.innerHTML = '';
+        if (!r.messages.length) box.innerHTML = '<div style="color:#888;padding:10px;font-size:12px">Ничего не найдено</div>';
+        r.messages.forEach(m => {
+          const d = document.createElement('div'); d.className = 'user';
+          d.innerHTML = `<div><b>${m.from} → ${m.to}</b><div class="num">${m.text}</div></div>`;
+          d.onclick = () => openChat(m.from === myNick ? m.to : m.from); box.appendChild(d);
+        });
+      }).catch(()=>{});
+    }
   }
 
-  let searchTimer = null;
-  $('search').oninput = () => {
-    renderUsers();
-    clearTimeout(searchTimer);
-    const q = $('search').value.trim();
-    if (!q){ $('searchResults').style.display='none'; return; }
-    searchTimer = setTimeout(async () => {
-      try {
-        const r = await fetch(API + '/search?q=' + encodeURIComponent(q)).then(r => r.json());
-        const box = $('searchResults'); box.style.display='block'; box.innerHTML='';
-        if (r.users.length){
-          const h = document.createElement('div'); h.textContent='Пользователи:'; box.appendChild(h);
-          r.users.forEach(u => {
-            const d = document.createElement('div'); d.className='user';
-            d.innerHTML = `<b>${u.nick}</b><div class="num">${u.number}</div>`;
-            d.onclick = () => openChat(u.nick); box.appendChild(d);
-          });
-        }
-        if (r.messages.length){
-          const h = document.createElement('div'); h.textContent='Сообщения:'; box.appendChild(h);
-          r.messages.forEach(m => {
-            const d = document.createElement('div'); d.className='msg other';
-            d.textContent = `${m.from} → ${m.to}: ${m.text}`;
-            box.appendChild(d);
-          });
-        }
-        if (!r.users.length && !r.messages.length) box.innerHTML = '<div style="color:#888">Ничего не найдено</div>';
-      } catch(e){}
-    }, 300);
-  };
+  document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
+    document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
+    t.classList.add('active'); searchTab = t.dataset.tab; renderUsers();
+  });
+  $('search').oninput = renderUsers;
 
-  function openChat(nick){ currentChat = nick; $('chatWith').textContent = 'Чат с ' + nick; $('messages').innerHTML=''; ws.send(JSON.stringify({ type:'history', a:myNick, b:nick })); }
+  function openChat(nick){ currentChat = nick; delete unread[nick]; renderUsers(); $('chatWith').textContent = 'Чат с ' + nick; $('messages').innerHTML=''; ws.send(JSON.stringify({ type:'history', a:myNick, b:nick })); }
   function addMsg(from, text, me){ const d = document.createElement('div'); d.className = 'msg ' + (me?'me':'other'); d.textContent = (me?'':from+': ')+text; $('messages').appendChild(d); $('messages').scrollTop = $('messages').scrollHeight; }
   $('sendBtn').onclick = () => { const t = $('msgInput').value.trim(); if (!t || !currentChat) return; ws.send(JSON.stringify({ type:'message', to:currentChat, text:t })); $('msgInput').value=''; };
   $('msgInput').addEventListener('keydown', e => { if (e.key === 'Enter') $('sendBtn').click(); });
@@ -242,8 +236,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   $('callBtn').onclick = async () => {
     if (!currentChat) return;
-    try { localStream = await navigator.mediaDevices.getUserMedia({ audio:true, video:true }); }
-    catch(e){ alert('Нет доступа к камере/микрофону'); return; }
+    try { localStream = await navigator.mediaDevices.getUserMedia({ audio:true, video:true }); } catch(e){ alert('Нет доступа к камере/микрофону'); return; }
     $('localVideo').srcObject = localStream; $('videoCall').style.display='flex';
     pc = new RTCPeerConnection();
     localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
@@ -252,11 +245,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const offer = await pc.createOffer(); await pc.setLocalDescription(offer);
     ws.send(JSON.stringify({ type:'call', to:currentChat, sdp:offer }));
   };
-
   async function incomingCall(m){
     if (!confirm(`${m.from} звонит. Принять?`)) return;
-    try { localStream = await navigator.mediaDevices.getUserMedia({ audio:true, video:true }); }
-    catch(e){ alert('Нет доступа к камере/микрофону'); return; }
+    try { localStream = await navigator.mediaDevices.getUserMedia({ audio:true, video:true }); } catch(e){ alert('Нет доступа к камере/микрофону'); return; }
     $('localVideo').srcObject = localStream; $('videoCall').style.display='flex';
     pc = new RTCPeerConnection();
     localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
@@ -266,12 +257,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const ans = await pc.createAnswer(); await pc.setLocalDescription(ans);
     ws.send(JSON.stringify({ type:'answer', to:m.from, sdp:ans }));
   }
-
-  function endCallUI(){
-    if (pc) pc.close(); pc = null;
-    if (localStream) localStream.getTracks().forEach(t => t.stop());
-    $('videoCall').style.display='none';
-  }
+  function endCallUI(){ if (pc) pc.close(); pc = null; if (localStream) localStream.getTracks().forEach(t => t.stop()); $('videoCall').style.display='none'; }
   $('endCall').onclick = () => { endCallUI(); if (currentChat && ws) ws.send(JSON.stringify({ type:'hangup', to:currentChat })); };
 
   autoLogin();
