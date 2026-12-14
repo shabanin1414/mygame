@@ -1,8 +1,8 @@
 # server.py
-import json, sqlite3, hashlib, time, os
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+import json, sqlite3, hashlib, time, os, secrets
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 import uvicorn
 
 app = FastAPI()
@@ -12,7 +12,7 @@ DB = "mix.db"
 conn = sqlite3.connect(DB, check_same_thread=False)
 conn.execute("""CREATE TABLE IF NOT EXISTS users (
   nick TEXT PRIMARY KEY, password TEXT, number TEXT UNIQUE,
-  blocked INTEGER DEFAULT 0, is_admin INTEGER DEFAULT 0)""")
+  blocked INTEGER DEFAULT 0, is_admin INTEGER DEFAULT 0, token TEXT)""")
 conn.execute("""CREATE TABLE IF NOT EXISTS messages (
   id INTEGER PRIMARY KEY AUTOINCREMENT, from_nick TEXT, to_nick TEXT,
   text TEXT, ts INTEGER)""")
@@ -22,10 +22,17 @@ clients = {}
 online = {}
 
 def hash_pw(p): return hashlib.sha256(p.encode()).hexdigest()
+def new_token(): return secrets.token_hex(16)
 
 def next_number():
     cur = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
     return f"MIX-{100000 + cur + 1}"
+
+def get_user_by_token(token):
+    cur = conn.execute("SELECT nick,number,blocked,is_admin FROM users WHERE token=?", (token,))
+    r = cur.fetchone()
+    if not r: return None
+    return {"nick": r[0], "number": r[1], "blocked": bool(r[2]), "is_admin": bool(r[3])}
 
 @app.get("/")
 async def index():
@@ -41,10 +48,11 @@ async def register(payload: dict):
     if cur.fetchone(): return {"ok": False, "error": "Ник уже занят"}
     num = next_number()
     is_admin = 1 if nick == "admin" else 0
-    conn.execute("INSERT INTO users (nick,password,number,is_admin) VALUES (?,?,?,?)",
-                 (nick, hash_pw(pw), num, is_admin))
+    tok = new_token()
+    conn.execute("INSERT INTO users (nick,password,number,is_admin,token) VALUES (?,?,?,?,?)",
+                 (nick, hash_pw(pw), num, is_admin, tok))
     conn.commit()
-    return {"ok": True, "number": num, "is_admin": bool(is_admin)}
+    return {"ok": True, "number": num, "is_admin": bool(is_admin), "token": tok}
 
 @app.post("/login")
 async def login(payload: dict):
@@ -54,12 +62,33 @@ async def login(payload: dict):
     row = cur.fetchone()
     if not row or row[0] != hash_pw(pw): return {"ok": False, "error": "Неверный ник или пароль"}
     if row[2]: return {"ok": False, "error": "Вы заблокированы"}
-    return {"ok": True, "number": row[1], "is_admin": bool(row[3])}
+    tok = new_token()
+    conn.execute("UPDATE users SET token=? WHERE nick=?", (tok, nick))
+    conn.commit()
+    return {"ok": True, "number": row[1], "is_admin": bool(row[3]), "token": tok}
+
+@app.get("/me")
+async def me(token: str):
+    u = get_user_by_token(token)
+    if not u: return {"ok": False}
+    if u["blocked"]: return {"ok": False, "error": "Заблокирован"}
+    return {"ok": True, **u}
 
 @app.get("/users")
 async def users():
     cur = conn.execute("SELECT nick,number,blocked FROM users")
     return [{"nick": r[0], "number": r[1], "blocked": bool(r[2])} for r in cur.fetchall()]
+
+@app.get("/search")
+async def search(q: str):
+    q = (q or "").strip()
+    if not q: return {"users": [], "messages": []}
+    like = f"%{q}%"
+    cur = conn.execute("SELECT nick,number,blocked FROM users WHERE nick LIKE ? OR number LIKE ?", (like, like))
+    users_found = [{"nick": r[0], "number": r[1], "blocked": bool(r[2])} for r in cur.fetchall()]
+    cur = conn.execute("SELECT from_nick,to_nick,text,ts FROM messages WHERE text LIKE ? ORDER BY ts DESC LIMIT 50", (like,))
+    msgs_found = [{"from": r[0], "to": r[1], "text": r[2], "ts": r[3]} for r in cur.fetchall()]
+    return {"users": users_found, "messages": msgs_found}
 
 @app.post("/admin/block")
 async def admin_block(payload: dict):
@@ -84,6 +113,9 @@ async def admin_rename(payload: dict):
 
 @app.post("/admin/messages")
 async def admin_messages(payload: dict):
+    token = payload.get("token")
+    u = get_user_by_token(token)
+    if not u or not u["is_admin"]: return {"ok": False, "error": "Только админ"}
     a = payload.get("a"); b = payload.get("b")
     cur = conn.execute("""SELECT from_nick,to_nick,text,ts FROM messages
         WHERE (from_nick=? AND to_nick=?) OR (from_nick=? AND to_nick=?)

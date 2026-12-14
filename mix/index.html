@@ -20,6 +20,7 @@
   #me b { color:#4f9cff; }
   #logoutBtn { background:#a00; color:#fff; border:none; border-radius:6px; padding:4px 8px; font-size:11px; cursor:pointer; }
   #search { margin:8px; padding:8px; border-radius:8px; border:1px solid #333; background:#1a1d24; color:#eee; font-size:13px; }
+  #searchResults { display:none; margin:0 8px 8px; font-size:12px; color:#aaa; }
   #users { flex:1; overflow-y:auto; }
   .user { padding:10px 12px; border-bottom:1px solid #222; cursor:pointer; font-size:14px; }
   .user:hover { background:#1e2230; }
@@ -64,7 +65,8 @@
       <span>Вы: <b id="myNick"></b> <span id="myNumber"></span></span>
       <button id="logoutBtn">Выйти</button>
     </div>
-    <input id="search" placeholder="Поиск по нику или номеру...">
+    <input id="search" placeholder="Поиск: ник, номер, текст...">
+    <div id="searchResults"></div>
     <div id="users"></div>
     <div id="adminPanel">
       <div>Админ-панель</div>
@@ -100,149 +102,180 @@
 <div id="toast"></div>
 
 <script>
-if (window.vkBridge) vkBridge.send('VKWebAppInit').catch(()=>{});
+document.addEventListener('DOMContentLoaded', () => {
+  if (window.vkBridge) vkBridge.send('VKWebAppInit').catch(()=>{});
 
-const SERVER = "https://mygame-production-45d467bb.up.railway.app";
-const API = SERVER;
-const WS_URL = SERVER.replace(/^http/, "ws") + "/ws";
-const SESSION_KEY = 'mix_session_v1';
+  const SERVER = "https://mygame-production-45d467bb.up.railway.app";
+  const API = SERVER;
+  const WS_URL = SERVER.replace(/^http/, "ws") + "/ws";
+  const SESSION_KEY = 'mix_session_v2';
 
-let ws, myNick = null, myNumber = null, isAdmin = false;
-let currentChat = null, allUsers = [];
-let pc = null, localStream = null;
+  let ws = null, myNick = null, myNumber = null, myToken = null, isAdmin = false;
+  let currentChat = null, allUsers = [];
+  let pc = null, localStream = null;
 
-const $ = id => document.getElementById(id);
-const api = async (path, body={}) => (await fetch(API + path, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) })).json();
+  const $ = id => document.getElementById(id);
+  const api = async (path, body={}) => (await fetch(API + path, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) })).json();
 
-function showToast(text){
-  const t = $('toast'); t.textContent = text; t.style.display = 'block';
-  clearTimeout(showToast._t); showToast._t = setTimeout(() => t.style.display = 'none', 2500);
-}
+  function showToast(text){
+    const t = $('toast'); t.textContent = text; t.style.display = 'block';
+    clearTimeout(showToast._t); showToast._t = setTimeout(() => t.style.display = 'none', 2500);
+  }
+  function saveSession(){ localStorage.setItem(SESSION_KEY, JSON.stringify({ nick:myNick, number:myNumber, token:myToken, isAdmin })); }
+  function clearSession(){ localStorage.removeItem(SESSION_KEY); }
 
-function saveSession(){
-  localStorage.setItem(SESSION_KEY, JSON.stringify({ nick:myNick, number:myNumber, isAdmin }));
-}
-function clearSession(){
-  localStorage.removeItem(SESSION_KEY);
-}
+  async function autoLogin(){
+    try {
+      const s = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
+      if (!s || !s.token){ $('auth').style.display='flex'; return; }
+      const r = await fetch(API + '/me?token=' + encodeURIComponent(s.token)).then(r => r.json());
+      if (!r.ok){ clearSession(); $('auth').style.display='flex'; return; }
+      myNick = r.nick; myNumber = r.number; isAdmin = r.is_admin; myToken = s.token;
+      enterApp();
+    } catch(e){ $('auth').style.display='flex'; }
+  }
 
-// Автовход при перезагрузке
-(function autoLogin(){
-  try {
-    const s = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
-    if (s && s.nick){ myNick = s.nick; myNumber = s.number; isAdmin = s.isAdmin; enterApp(); }
-  } catch(e){}
-})();
-
-$('btnRegister').onclick = async () => {
-  const res = await api('/register', { nick:$('nick').value, password:$('password').value });
-  if (!res.ok){ $('authErr').textContent = res.error; return; }
-  myNick = $('nick').value; myNumber = res.number; isAdmin = res.is_admin;
-  saveSession(); enterApp();
-};
-$('btnLogin').onclick = async () => {
-  const res = await api('/login', { nick:$('nick').value, password:$('password').value });
-  if (!res.ok){ $('authErr').textContent = res.error; return; }
-  myNick = $('nick').value; myNumber = res.number; isAdmin = res.is_admin;
-  saveSession(); enterApp();
-};
-
-$('logoutBtn').onclick = () => {
-  clearSession();
-  if (ws) try { ws.close(); } catch(e){}
-  myNick = null; myNumber = null; isAdmin = false; currentChat = null;
-  $('app').style.display = 'none';
-  $('auth').style.display = 'flex';
-  $('authErr').textContent = '';
-};
-
-function enterApp(){
-  $('auth').style.display='none'; $('app').style.display='block';
-  $('myNick').textContent = myNick; $('myNumber').textContent = myNumber;
-  if (isAdmin) $('adminPanel').style.display='block';
-  connectWS(); loadUsers();
-}
-
-function connectWS(){
-  ws = new WebSocket(WS_URL);
-  ws.onopen = () => ws.send(JSON.stringify({ type:'hello', nick:myNick }));
-  ws.onmessage = (ev) => {
-    const m = JSON.parse(ev.data);
-    if (m.type === 'message'){
-      if (currentChat && (m.from === currentChat || m.to === currentChat)) addMsg(m.from, m.text, m.from === myNick);
-      if (m.to === myNick && m.from !== myNick) showToast('Новое сообщение от ' + m.from);
-    } else if (m.type === 'history'){
-      $('messages').innerHTML=''; m.messages.forEach(x => addMsg(x.from, x.text, x.from === myNick));
-    } else if (m.type === 'call') incomingCall(m);
-    else if (m.type === 'answer') { if (pc) pc.setRemoteDescription(new RTCSessionDescription(m.sdp)); }
-    else if (m.type === 'ice') { if (pc) pc.addIceCandidate(new RTCIceCandidate(m.candidate)); }
-    else if (m.type === 'hangup') endCallUI();
-    else if (m.type === 'error') showToast(m.text);
+  $('btnRegister').onclick = async () => {
+    const res = await api('/register', { nick:$('nick').value, password:$('password').value });
+    if (!res.ok){ $('authErr').textContent = res.error; return; }
+    myNick = $('nick').value; myNumber = res.number; isAdmin = res.is_admin; myToken = res.token;
+    saveSession(); enterApp();
   };
-  ws.onclose = () => { setTimeout(() => { if (myNick) connectWS(); }, 3000); };
-}
+  $('btnLogin').onclick = async () => {
+    const res = await api('/login', { nick:$('nick').value, password:$('password').value });
+    if (!res.ok){ $('authErr').textContent = res.error; return; }
+    myNick = $('nick').value; myNumber = res.number; isAdmin = res.is_admin; myToken = res.token;
+    saveSession(); enterApp();
+  };
 
-async function loadUsers(){
-  const r = await fetch(API + '/users'); allUsers = await r.json(); renderUsers();
-}
-function renderUsers(){
-  const q = $('search').value.toLowerCase().trim();
-  const box = $('users'); box.innerHTML='';
-  allUsers.filter(u => u.nick !== myNick && (u.nick.toLowerCase().includes(q) || (u.number||'').toLowerCase().includes(q))).forEach(u => {
-    const d = document.createElement('div'); d.className='user';
-    d.innerHTML = `<b>${u.nick}</b><div class="num">${u.number}${u.blocked?' • заблокирован':''}</div>`;
-    d.onclick = () => openChat(u.nick); box.appendChild(d);
-  });
-}
-$('search').oninput = renderUsers;
+  $('logoutBtn').onclick = () => {
+    clearSession();
+    if (ws) try { ws.close(); } catch(e){}
+    myNick = null; myNumber = null; myToken = null; isAdmin = false; currentChat = null;
+    $('app').style.display = 'none'; $('auth').style.display = 'flex'; $('authErr').textContent = '';
+  };
 
-function openChat(nick){ currentChat = nick; $('chatWith').textContent = 'Чат с ' + nick; $('messages').innerHTML=''; ws.send(JSON.stringify({ type:'history', a:myNick, b:nick })); }
-function addMsg(from, text, me){ const d = document.createElement('div'); d.className = 'msg ' + (me?'me':'other'); d.textContent = (me?'':from+': ')+text; $('messages').appendChild(d); $('messages').scrollTop = $('messages').scrollHeight; }
-$('sendBtn').onclick = () => { const t = $('msgInput').value.trim(); if (!t || !currentChat) return; ws.send(JSON.stringify({ type:'message', to:currentChat, text:t })); $('msgInput').value=''; };
-$('msgInput').addEventListener('keydown', e => { if (e.key === 'Enter') $('sendBtn').click(); });
+  function enterApp(){
+    $('auth').style.display='none'; $('app').style.display='block';
+    $('myNick').textContent = myNick; $('myNumber').textContent = myNumber;
+    if (isAdmin) $('adminPanel').style.display='block';
+    connectWS(); loadUsers();
+  }
 
-$('adminBlock').onclick = async () => { await api('/admin/block', { nick:$('adminTarget').value }); alert('Заблокирован'); loadUsers(); };
-$('adminUnblock').onclick = async () => { await api('/admin/unblock', { nick:$('adminTarget').value }); alert('Разблокирован'); loadUsers(); };
-$('adminRename').onclick = async () => { const r = await api('/admin/rename', { old:$('adminTarget').value, new:$('adminNewNick').value }); if (r.ok) alert('Ник изменён'); else alert(r.error||'Ошибка'); loadUsers(); };
-$('adminView').onclick = async () => {
-  const r = await api('/admin/messages', { a:$('adminChatA').value, b:$('adminChatB').value });
-  $('messages').innerHTML = ''; r.forEach(x => addMsg(x.from, x.text, x.from === myNick));
-  $('chatWith').textContent = 'Переписка ' + $('adminChatA').value + ' ↔ ' + $('adminChatB').value;
-};
+  function connectWS(){
+    ws = new WebSocket(WS_URL);
+    ws.onopen = () => ws.send(JSON.stringify({ type:'hello', nick:myNick }));
+    ws.onmessage = (ev) => {
+      const m = JSON.parse(ev.data);
+      if (m.type === 'message'){
+        if (currentChat && (m.from === currentChat || m.to === currentChat)) addMsg(m.from, m.text, m.from === myNick);
+        if (m.to === myNick && m.from !== myNick) showToast('Новое сообщение от ' + m.from);
+      } else if (m.type === 'history'){
+        $('messages').innerHTML=''; m.messages.forEach(x => addMsg(x.from, x.text, x.from === myNick));
+      } else if (m.type === 'call') incomingCall(m);
+      else if (m.type === 'answer') { if (pc) pc.setRemoteDescription(new RTCSessionDescription(m.sdp)); }
+      else if (m.type === 'ice') { if (pc) pc.addIceCandidate(new RTCIceCandidate(m.candidate)); }
+      else if (m.type === 'hangup') endCallUI();
+      else if (m.type === 'error') showToast(m.text);
+    };
+    ws.onclose = () => { if (myNick) setTimeout(connectWS, 3000); };
+  }
 
-$('callBtn').onclick = async () => {
-  if (!currentChat) return;
-  try { localStream = await navigator.mediaDevices.getUserMedia({ audio:true, video:true }); }
-  catch(e){ alert('Нет доступа к камере/микрофону'); return; }
-  $('localVideo').srcObject = localStream; $('videoCall').style.display='flex';
-  pc = new RTCPeerConnection();
-  localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
-  pc.onicecandidate = e => { if (e.candidate) ws.send(JSON.stringify({ type:'ice', to:currentChat, candidate:e.candidate })); };
-  pc.ontrack = e => { $('remoteVideo').srcObject = e.streams[0]; };
-  const offer = await pc.createOffer(); await pc.setLocalDescription(offer);
-  ws.send(JSON.stringify({ type:'call', to:currentChat, sdp:offer }));
-};
+  async function loadUsers(){
+    try { const r = await fetch(API + '/users'); allUsers = await r.json(); renderUsers(); } catch(e){}
+  }
+  function renderUsers(){
+    const q = $('search').value.toLowerCase().trim();
+    const box = $('users'); box.innerHTML='';
+    allUsers.filter(u => u.nick !== myNick && (u.nick.toLowerCase().includes(q) || (u.number||'').toLowerCase().includes(q))).forEach(u => {
+      const d = document.createElement('div'); d.className='user';
+      d.innerHTML = `<b>${u.nick}</b><div class="num">${u.number}${u.blocked?' • заблокирован':''}</div>`;
+      d.onclick = () => openChat(u.nick); box.appendChild(d);
+    });
+  }
 
-async function incomingCall(m){
-  if (!confirm(`${m.from} звонит. Принять?`)) return;
-  try { localStream = await navigator.mediaDevices.getUserMedia({ audio:true, video:true }); }
-  catch(e){ alert('Нет доступа к камере/микрофону'); return; }
-  $('localVideo').srcObject = localStream; $('videoCall').style.display='flex';
-  pc = new RTCPeerConnection();
-  localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
-  pc.onicecandidate = e => { if (e.candidate) ws.send(JSON.stringify({ type:'ice', to:m.from, candidate:e.candidate })); };
-  pc.ontrack = e => { $('remoteVideo').srcObject = e.streams[0]; };
-  await pc.setRemoteDescription(new RTCSessionDescription(m.sdp));
-  const ans = await pc.createAnswer(); await pc.setLocalDescription(ans);
-  ws.send(JSON.stringify({ type:'answer', to:m.from, sdp:ans }));
-}
+  let searchTimer = null;
+  $('search').oninput = () => {
+    renderUsers();
+    clearTimeout(searchTimer);
+    const q = $('search').value.trim();
+    if (!q){ $('searchResults').style.display='none'; return; }
+    searchTimer = setTimeout(async () => {
+      try {
+        const r = await fetch(API + '/search?q=' + encodeURIComponent(q)).then(r => r.json());
+        const box = $('searchResults'); box.style.display='block'; box.innerHTML='';
+        if (r.users.length){
+          const h = document.createElement('div'); h.textContent='Пользователи:'; box.appendChild(h);
+          r.users.forEach(u => {
+            const d = document.createElement('div'); d.className='user';
+            d.innerHTML = `<b>${u.nick}</b><div class="num">${u.number}</div>`;
+            d.onclick = () => openChat(u.nick); box.appendChild(d);
+          });
+        }
+        if (r.messages.length){
+          const h = document.createElement('div'); h.textContent='Сообщения:'; box.appendChild(h);
+          r.messages.forEach(m => {
+            const d = document.createElement('div'); d.className='msg other';
+            d.textContent = `${m.from} → ${m.to}: ${m.text}`;
+            box.appendChild(d);
+          });
+        }
+        if (!r.users.length && !r.messages.length) box.innerHTML = '<div style="color:#888">Ничего не найдено</div>';
+      } catch(e){}
+    }, 300);
+  };
 
-function endCallUI(){
-  if (pc) pc.close(); pc = null;
-  if (localStream) localStream.getTracks().forEach(t => t.stop());
-  $('videoCall').style.display='none';
-}
-$('endCall').onclick = () => { endCallUI(); if (currentChat && ws) ws.send(JSON.stringify({ type:'hangup', to:currentChat })); };
+  function openChat(nick){ currentChat = nick; $('chatWith').textContent = 'Чат с ' + nick; $('messages').innerHTML=''; ws.send(JSON.stringify({ type:'history', a:myNick, b:nick })); }
+  function addMsg(from, text, me){ const d = document.createElement('div'); d.className = 'msg ' + (me?'me':'other'); d.textContent = (me?'':from+': ')+text; $('messages').appendChild(d); $('messages').scrollTop = $('messages').scrollHeight; }
+  $('sendBtn').onclick = () => { const t = $('msgInput').value.trim(); if (!t || !currentChat) return; ws.send(JSON.stringify({ type:'message', to:currentChat, text:t })); $('msgInput').value=''; };
+  $('msgInput').addEventListener('keydown', e => { if (e.key === 'Enter') $('sendBtn').click(); });
+
+  $('adminBlock').onclick = async () => { await api('/admin/block', { nick:$('adminTarget').value }); alert('Заблокирован'); loadUsers(); };
+  $('adminUnblock').onclick = async () => { await api('/admin/unblock', { nick:$('adminTarget').value }); alert('Разблокирован'); loadUsers(); };
+  $('adminRename').onclick = async () => { const r = await api('/admin/rename', { old:$('adminTarget').value, new:$('adminNewNick').value }); if (r.ok) alert('Ник изменён'); else alert(r.error||'Ошибка'); loadUsers(); };
+  $('adminView').onclick = async () => {
+    const r = await api('/admin/messages', { token: myToken, a:$('adminChatA').value, b:$('adminChatB').value });
+    if (r.ok === false){ alert(r.error || 'Ошибка'); return; }
+    $('messages').innerHTML = ''; r.forEach(x => addMsg(x.from, x.text, x.from === myNick));
+    $('chatWith').textContent = 'Переписка ' + $('adminChatA').value + ' ↔ ' + $('adminChatB').value;
+  };
+
+  $('callBtn').onclick = async () => {
+    if (!currentChat) return;
+    try { localStream = await navigator.mediaDevices.getUserMedia({ audio:true, video:true }); }
+    catch(e){ alert('Нет доступа к камере/микрофону'); return; }
+    $('localVideo').srcObject = localStream; $('videoCall').style.display='flex';
+    pc = new RTCPeerConnection();
+    localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
+    pc.onicecandidate = e => { if (e.candidate) ws.send(JSON.stringify({ type:'ice', to:currentChat, candidate:e.candidate })); };
+    pc.ontrack = e => { $('remoteVideo').srcObject = e.streams[0]; };
+    const offer = await pc.createOffer(); await pc.setLocalDescription(offer);
+    ws.send(JSON.stringify({ type:'call', to:currentChat, sdp:offer }));
+  };
+
+  async function incomingCall(m){
+    if (!confirm(`${m.from} звонит. Принять?`)) return;
+    try { localStream = await navigator.mediaDevices.getUserMedia({ audio:true, video:true }); }
+    catch(e){ alert('Нет доступа к камере/микрофону'); return; }
+    $('localVideo').srcObject = localStream; $('videoCall').style.display='flex';
+    pc = new RTCPeerConnection();
+    localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
+    pc.onicecandidate = e => { if (e.candidate) ws.send(JSON.stringify({ type:'ice', to:m.from, candidate:e.candidate })); };
+    pc.ontrack = e => { $('remoteVideo').srcObject = e.streams[0]; };
+    await pc.setRemoteDescription(new RTCSessionDescription(m.sdp));
+    const ans = await pc.createAnswer(); await pc.setLocalDescription(ans);
+    ws.send(JSON.stringify({ type:'answer', to:m.from, sdp:ans }));
+  }
+
+  function endCallUI(){
+    if (pc) pc.close(); pc = null;
+    if (localStream) localStream.getTracks().forEach(t => t.stop());
+    $('videoCall').style.display='none';
+  }
+  $('endCall').onclick = () => { endCallUI(); if (currentChat && ws) ws.send(JSON.stringify({ type:'hangup', to:currentChat })); };
+
+  autoLogin();
+});
 </script>
 </body>
 </html>
